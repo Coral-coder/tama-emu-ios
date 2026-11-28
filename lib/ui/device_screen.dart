@@ -173,6 +173,15 @@ class _DeviceScreenState extends State<DeviceScreen> {
         _say('✓ Read 16 MB → library: ${e.name}');
       });
 
+  /// The quick way: connect when needed, pick the ROM, write what differs, start the game.
+  Future<void> _swap() async {
+    if (_dev == null) {
+      await _connectParadise();
+      if (_dev == null || !mounted) return;
+    }
+    await _write();
+  }
+
   Future<void> _write() async {
     final lib = AppState.instance.library;
     final roms = lib.entries.where((e) => e.kind == RomKind.paradise).toList();
@@ -193,6 +202,11 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final name = given != null ? (widget.imageName ?? 'your game with its save') : pick!.name;
     final ed = edition(img);
     if (!mounted) return;
+    // the save only stays when the new ROM is the same game family as the toy's
+    final devEd = _dev!.info!.edition;
+    final keep = _keepSaves && ed != null && (devEd == ed.id || (familyOf(devEd) != null && familyOf(devEd) == familyOf(ed.id)));
+    // a ROM this app cannot name may not start on this toy: the rescue start keeps the way back
+    final rescue = _rescue || ed == null;
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -200,7 +214,8 @@ class _DeviceScreenState extends State<DeviceScreen> {
         content: Text(
           '$name${ed != null ? ' (${ed.name})' : ''} → Paradise ${_dev!.info!.name}\n\n'
           '${_onlyChanged ? 'Only the sectors that differ are written.' : 'The whole flash is written.'} '
-          '${_keepSaves ? 'The device keeps its save.' : 'The save on the device is replaced.'}\n\n'
+          '${keep ? 'The device keeps its save.' : _keepSaves ? 'This is another game: the save on the device is replaced by the ROM\'s.' : 'The save on the device is replaced.'}\n\n'
+          '${ed == null ? 'This is not a Paradise edition the app knows. It may not start on this toy; the rescue start is put in place so the toy can still be written again.\n\n' : ''}'
           'Keep the device switched on and the cable in until it is done. Read a backup first if you have none.',
         ),
         actions: [
@@ -213,7 +228,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
     await _task('Writing $name', () async {
       final dev = _dev!;
       dev.cancelRequested = false;
-      final r = await dev.write(img, onlyChanged: _onlyChanged, keepSaves: _keepSaves, rescueApp: _rescue ? _flashApp : null, progress: _prog);
+      final r = await dev.write(img, onlyChanged: _onlyChanged, keepSaves: keep, rescueApp: rescue ? _flashApp : null, progress: _prog);
       _say(r.written == 0
           ? '✓ The device already holds this ROM'
           : '✓ Written: ${r.written} sectors${r.kept > 0 ? ', ${r.kept} save sectors kept' : ''}${r.rescue ? ', rescue start in place' : ''}');
@@ -287,6 +302,16 @@ class _DeviceScreenState extends State<DeviceScreen> {
                   : 'Connected: Paradise ${_dev!.info!.name}'),
               const SizedBox(height: 10),
               FilledButton.icon(
+                onPressed: t == null || _busy ? null : _swap,
+                icon: const Icon(Icons.swap_horiz),
+                label: Text(widget.image != null ? 'Put my game on the toy' : 'Change the ROM on the toy'),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 4, bottom: 8),
+                child: Text('One go: connects, asks which ROM, writes only what differs and starts the game. On the toy, hold A for two seconds to leave the flash screen without the reset button.',
+                    style: TextStyle(fontSize: 12, color: Colors.white60)),
+              ),
+              OutlinedButton.icon(
                 onPressed: t == null || _busy ? null : _connectParadise,
                 icon: const Icon(Icons.power),
                 label: Text(_dev == null ? 'Connect to the Paradise' : 'Connect again'),

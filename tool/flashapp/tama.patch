@@ -1,0 +1,91 @@
+--- fw.orig.c	2026-11-28 15:29:11.286118094 +0000
++++ src/fw.c	2026-11-28 15:29:11.301086913 +0000
+@@ -117,9 +117,11 @@
+ 
+ /* ============================ UART input/output ============================ */
+ static void putb(u8 c){ while(!(U_LSR & 0x20u)){} U_DATA=c; }
++static void key_poll(void);   /* Tama app: a held key leaves the flash app */
+ static int  getb(void){
+   u32 g=0;
+   while(!(U_LSR & 0x01u)){
++    if((g & 0xFFFu)==0) key_poll();
+     if((++g & 0x3FFFFu)==0){ REG(0x4000800Cu)=0x5AFA55AAu; REG(0x4000900Cu)=0x5AFA55AAu; } /* feed the watchdog */
+   }
+   return (int)(U_DATA & 0xFF);
+@@ -427,6 +429,33 @@
+ }
+ #endif
+ 
++/* ===== Tama app: leave the flash app with a key =====
++ * A (P0.9) or the dial's button (P0.8) held for about two seconds restarts the device into its
++ * own firmware, so the reset button (under the case) is not needed. Not while a write is under
++ * way, and only once the key has been seen released: a line that reads low for another reason
++ * can then never trigger it. */
++static u8* const g_key=(u8*)0x1801A808u;   /* [0] seen released, [1] a write is under way */
++static void restart_now(void){
++  *(volatile u32*)0xE000ED0Cu=0x05FA0004u; /* AIRCR: SYSRESETREQ */
++  MS(200);
++  REG(0x40008000u)=0x5AFA0001u;            /* watchdog on, and no longer fed */
++  for(;;){}
++}
++static u32 key_up(void){ return BB(GPIO0+0x00,9) && BB(GPIO0+0x00,8); }
++static void key_poll(void){
++  if(key_up()){ g_key[0]=1; return; }
++  if(!g_key[0] || g_key[1]) return;
++  for(u32 i=0;i<150;i++){
++    MS(10);
++    REG(0x4000800Cu)=0x5AFA55AAu; REG(0x4000900Cu)=0x5AFA55AAu;
++    if(key_up() || (U_LSR & 0x01u)) return;
++  }
++#if ANZEIGE && HALTBILD
++  draw_live(st_neustart, 1, 1);
++#endif
++  restart_now();
++}
++
+ /* ============================ PAU1 ============================ */
+ static u32 rd32(const u8* p){ return p[0]|(p[1]<<8)|(p[2]<<16)|((u32)p[3]<<24); }
+ static void wr32(u8* p, u32 v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
+@@ -559,6 +588,7 @@
+     u8* p=reply_head(8,seq,off,0,4); wr32(p,0); send_frame(28+4); return;
+   }
+   if(type==9){ /* WRITE_BEGIN -> startSector 0 */
++    g_key[1]=1;
+ #if ANZEIGE && HALTBILD
+     /* Switch to "writing" right away, otherwise the "done" from the dump stays
+        on screen until the first sector on a 1 MB boundary. */
+@@ -598,6 +628,7 @@
+     send_frame(28+8); return;
+   }
+   if(type==12){ /* WRITE_FINISH */
++    g_key[1]=0;
+ #if ANZEIGE && HALTBILD
+     draw_live(st_fertig, 1, 1);
+ #endif
+@@ -613,7 +644,18 @@
+     u8* p=reply_head(15,seq,off,ok?0:1,4); wr32(p, REG(0x45000304u));
+     send_frame(28+4); return;
+   }
++  if(type==16){ /* RESTART (Tama app): answer, then restart the device into its own firmware, as its
++                  reset button does. First the core's reset request; where that does nothing the
++                  watchdog is switched on and no longer fed. */
++    u8* p=reply_head(16,seq,off,0,0); send_frame(28+0);
++    MS(60);                                  /* the answer leaves the UART first */
++#if ANZEIGE && HALTBILD
++    draw_live(st_neustart, 1, 1);
++#endif
++    restart_now();
++  }
+   if(type==3){ /* CANCEL */
++    g_key[1]=0;
+     u8* p=reply_head(3,seq,off,0,0); send_frame(28+0); return;
+   }
+ }
+@@ -724,6 +766,7 @@
+   flashctl_init();
+   pin_mux();
+   uart_init();
++  g_key[0]=0; g_key[1]=0;
+ #if ANZEIGE
+   display_power();
+   display_init();

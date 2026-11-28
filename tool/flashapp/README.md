@@ -1,12 +1,19 @@
 # The app's flash app
 
 `flashapp.bin` is Paramix Studio's flash app (third_party/paramix-studio/flash, GPL-3.0-or-later)
-with one more command, `restart.patch`: type 16 answers and then restarts the toy into its own
-firmware, so the reset button is not needed to leave the flash screen. It first asks the core
-for a reset (AIRCR SYSRESETREQ); where that does nothing it switches the watchdog on and stops
-feeding it. `tool/sync_paramix.sh` puts this build into the app.
+with `tama.patch` and a screen of its own (`make_assets.py`, `screen.png`):
 
-Build (clang, ld.lld, llvm-objcopy; the unpatched source gives the Studio's file byte for byte):
+- command 16 answers and then restarts the toy into its own firmware, so the app can leave the
+  flash screen by itself;
+- A or the dial's button held for about two seconds does the same on the toy, without the
+  reset button under the case (not while a write is under way, and only once the key has been
+  seen released);
+- the screen shows the app's icon and English texts.
 
-    cp -r third_party/paramix-studio/flash /tmp/fa && cd /tmp/fa
-    patch -p0 src/fw.c < "$OLDPWD/tool/flashapp/restart.patch" && sh src/build.sh
+The restart first asks the core for a reset (AIRCR SYSRESETREQ); where that does nothing it
+switches the watchdog on and stops feeding it. `tool/sync_paramix.sh` puts this build into the app.
+
+Build (clang, ld.lld, llvm-objcopy, Python with Pillow; the unpatched source gives the Studio's
+file byte for byte):
+
+    sh tool/flashapp/build.sh
