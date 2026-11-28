@@ -259,7 +259,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final title = Theme.of(context).textTheme.titleSmall!.copyWith(color: kAmber);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Paramix Studio · Device'),
+        title: const Text('My toy'),
         actions: [
           IconButton(
             tooltip: 'Connections & terminal',
