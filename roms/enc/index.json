@@ -1,5 +1,13 @@
 [
  {
+  "id": "paradise-all-lands",
+  "name": "Tamagotchi Paradise \u00b7 All lands",
+  "kind": "paradise",
+  "size": 16777216,
+  "file": "paradise-all-lands.bin.gz",
+  "note": "Tropical, Glacier, Forest, Land, Water and Sky in one, with the menu on the toy"
+ },
+ {
   "id": "paradise-glacier",
   "name": "Tamagotchi Paradise \u00b7 Glacier",
   "kind": "paradise",
