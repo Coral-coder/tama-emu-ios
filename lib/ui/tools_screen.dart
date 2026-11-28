@@ -8,6 +8,7 @@ import 'device_screen.dart';
 import 'library_screen.dart';
 import 'plugboard_screen.dart';
 import 'saves_screen.dart';
+import 'tama_menu.dart';
 import 'theme_screen.dart';
 
 /// Everything that is not play, as big coloured tiles (one tap each).
@@ -17,7 +18,8 @@ class ToolsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tiles = <_Tile>[
-      _Tile('My toy', 'Change its ROM, back it up, set its clock', Icons.egg_rounded, const Color(0xFF2F6BFF), () => const DeviceScreen(), wide: true),
+      _Tile('My Tama', 'Care, nanny, save, memory', Icons.favorite_rounded, const Color(0xFFFF4F9A), () => const TamaMenu(), wide: true),
+      _Tile('My toy', 'Change its ROM, back it up, set its clock', Icons.egg_rounded, const Color(0xFF2F6BFF), () => const DeviceScreen()),
       _Tile('Connections', 'What is plugged into what', Icons.hub_rounded, const Color(0xFF2EC4B6), () => const PlugboardScreen()),
       _Tile('Save games', 'Back up, restore, edit', Icons.save_rounded, const Color(0xFF42A5F5), () => const SavesScreen()),
       _Tile('ROMs', 'Your games', Icons.auto_awesome_rounded, const Color(0xFF7B5CFF), () => const LibraryScreen()),

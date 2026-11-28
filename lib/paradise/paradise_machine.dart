@@ -187,6 +187,7 @@ class ParadiseMachine extends ChangeNotifier {
     // the buzzer plays while the game is on screen; in the background a notification calls
     _play(h, now);
     _watchCalls(note);
+    _nanny(h, now);
     // the console sleeps when left alone, like the toy (a key or the dial wakes it); only with
     // "keep the screen on" is it woken right away
     if (!background && keepScreenOn && h.sleeping) h.wake();
@@ -308,6 +309,38 @@ class ParadiseMachine extends ChangeNotifier {
   bool blockWrite(int offset, List<int> bytes) => _h?.blockWrite(offset, bytes) ?? false;
   int get consoleSeconds => _h?.seconds ?? 0;
   (int, int) petPlaces() => _h?.petPlaces() ?? (0x104, 0x7C);
+  /// The nanny: looks at the pet every 20 seconds and does what it needs when a need shows (it
+  /// is hungry, unhappy, sick, or there is poop), then says what she did through [onNanny]. The
+  /// daycare switches keep the meters full all the time and say nothing; the nanny lets the pet
+  /// live and steps in, so you still hear what went on.
+  bool nanny = false;
+  void Function(String did)? onNanny;
+  int _nannyUs = 0;
+
+  void _nanny(ParadiseHandle h, int nowUs) {
+    if (!nanny || nowUs - _nannyUs < 20000000) return;
+    _nannyUs = nowUs;
+    final p = h.pet();
+    if (p == null || !p.exists) return;
+    var bits = ParadiseHandle.careClean;
+    final did = <String>[];
+    if (p.sick != 0) {
+      bits |= ParadiseHandle.careCure;
+      did.add('gave medicine (it was sick)');
+    }
+    if (p.hunger <= 2) {
+      bits |= ParadiseHandle.careFeed;
+      did.add('fed it (hunger was ${p.hunger} of 6)');
+    }
+    if (p.happy <= 8) {
+      bits |= ParadiseHandle.carePlay;
+      did.add('played with it (happiness was ${p.happy} of 20)');
+    }
+    if (did.isNotEmpty) bits |= ParadiseHandle.careCheer;
+    h.care(bits);
+    if (did.isNotEmpty) onNanny?.call(did.join(', '));
+  }
+
   int _autoCare = 0;
   // a pet kept fed, happy or healthy also stops looking sad (the game keeps the old face otherwise)
   static int _withCheer(int v) => v & 7 != 0 ? v | ParadiseHandle.careCheer : v;

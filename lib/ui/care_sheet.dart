@@ -111,6 +111,19 @@ class _CareState extends State<_Care> {
           ),
           if (_note != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_note!, style: const TextStyle(color: Colors.white60))),
           const Divider(height: 28),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.child_care),
+            title: const Text('Nanny'),
+            subtitle: const Text('While you are away she feeds, plays, cures and cleans when it is needed, and tells you what she did with a notification. Keep the game running in the background.'),
+            value: AppState.instance.nanny(widget.romId),
+            onChanged: (v) async {
+              await AppState.instance.setNanny(widget.romId, v);
+              widget.m.nanny = v;
+              if (mounted) setState(() {});
+            },
+          ),
+          const Divider(height: 20),
           const Text('Daycare: kept up by itself, also in the background', style: TextStyle(color: Colors.white70)),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

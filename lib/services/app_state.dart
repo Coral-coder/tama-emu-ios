@@ -191,6 +191,14 @@ class AppState extends ChangeNotifier {
   int autoCare(RomEntry e) => prefs.getInt('care_${e.id}') ?? 0;
   Future<void> setAutoCare(String id, int v) => prefs.setInt('care_$id', v);
 
+  /// The nanny of a game (see ParadiseMachine.nanny).
+  bool nanny(String id) => prefs.getBool('nanny_$id') ?? false;
+  Future<void> setNanny(String id, bool on) async {
+    await prefs.setBool('nanny_$id', on);
+    games[id]?.nanny = on;
+    notifyListeners();
+  }
+
   Future<void> setParadiseKey(RomEntry e, int key) => prefs.setString('pkey_${e.id}', key.toRadixString(16).padLeft(8, '0'));
 
   /// Starts a Paradise ROM. Returns null when it runs, or the reason it does not
@@ -214,6 +222,10 @@ class AppState extends ChangeNotifier {
       ..sound = sound
       ..keepScreenOn = keepScreenOn
       ..autoCareBits = autoCare(e)
+      ..nanny = nanny(e.id)
+      ..onNanny = (did) {
+        unawaited(NativeBridge.notify(e.name.replaceFirst('Tamagotchi Paradise · ', ''), 'The nanny $did.', game: e.id));
+      }
       ..onCall = (t) {
         final name = t.replaceFirst('Tamagotchi Paradise · ', '');
         final why = callReason(m.pet());
