@@ -52,6 +52,17 @@ def arr(name, im):
     px = [rgb565(p) for p in im.getdata()]
     return 'static const unsigned short %s[%d]={%s};\n' % (name, len(px), ','.join('0x%04x' % v for v in px))
 
+def packed(im):
+    """The background in 16 colours, two pixels a byte: it has to fit the rescue area with the program."""
+    q = im.quantize(16, dither=Image.NONE)
+    pal = q.getpalette()[:48]
+    idx = list(q.getdata())
+    cols = [rgb565((pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2])) for i in range(16)]
+    by = [idx[i] | idx[i + 1] << 4 for i in range(0, len(idx), 2)]
+    return ('static const unsigned short bg_pal[16]={%s};\n' % ','.join('0x%04x' % v for v in cols)
+            + 'static const unsigned char bg_px[%d]={%s};\n' % (len(by), ','.join(str(v) for v in by))
+            + '#define static_bg_at(i) (bg_pal[(bg_px[(i)>>1]>>(((i)&1)*4))&15])\n'), q.convert('RGB')
+
 old = open(src).read()
 # everything after the status lines (the panel's init table) is the Studio's
 tail = old[old.index('#endif'):]
@@ -59,7 +70,9 @@ with open(out, 'w') as f:
     f.write('#ifndef ASSETS_H\n#define ASSETS_H\n#define SCR_W 128\n#define SCR_H 128\n')
     f.write('#define BAR_X0 %d\n#define BAR_X1 %d\n#define BAR_Y0 %d\n#define BAR_Y1 %d\n' % BAR)
     f.write('#define ACC565 0x%04x\n#define STATUS_Y %d\n' % (rgb565(ACC), STATUS_Y))
-    f.write(arr('static_bg', bg))
+    text, shown = packed(bg)
+    f.write(text)
+    bg = shown
     for n, im in strips.items():
         f.write(arr(n, im))
     f.write(tail)
