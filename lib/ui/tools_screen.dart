@@ -7,6 +7,7 @@ import 'paramix_menu.dart';
 import 'device_screen.dart';
 import 'library_screen.dart';
 import 'plugboard_screen.dart';
+import 'quick_switch_screen.dart';
 import 'saves_screen.dart';
 import 'tama_menu.dart';
 import 'theme_screen.dart';
@@ -19,6 +20,7 @@ class ToolsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final tiles = <_Tile>[
       _Tile('My Tama', 'Care, nanny, save, memory', Icons.favorite_rounded, const Color(0xFFFF4F9A), () => const TamaMenu(), wide: true),
+      _Tile('Quick switch', 'Another game onto the toy, saves and all', Icons.swap_horiz_rounded, const Color(0xFFFFB000), () => const QuickSwitchScreen()),
       _Tile('My toy', 'Change its ROM, back it up, set its clock', Icons.egg_rounded, const Color(0xFF2F6BFF), () => const DeviceScreen()),
       _Tile('Connections', 'What is plugged into what', Icons.hub_rounded, const Color(0xFF2EC4B6), () => const PlugboardScreen()),
       _Tile('Save games', 'Back up, restore, edit', Icons.save_rounded, const Color(0xFF42A5F5), () => const SavesScreen()),

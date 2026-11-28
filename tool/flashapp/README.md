@@ -5,6 +5,9 @@ with `tama.patch` and a screen of its own (`make_assets.py`, `screen.png`):
 
 - command 16 answers and then restarts the toy into its own firmware, so the app can leave the
   flash screen by itself;
+- command 17 leaves the way the game itself goes to sleep, with a wake-up two seconds on: the
+  game then comes back as from its sleep, without "continue" and without a date to set (in the
+  emulator Neon Planets comes straight back to its planet);
 - A or the dial's button held for about two seconds does the same on the toy, without the
   reset button under the case (not while a write is under way, and only once the key has been
   seen released);

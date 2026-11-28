@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Adds the emergency way into the flash app to a ROM: hold B and press reset.
+"""Adds the emergency way into the flash app to a ROM: hold B and C and press reset
+(or wake the sleeping toy with both held).
 
     hook.py <ROM in> <ROM out> [flash app]
 
 The chip's loader copies the first program (64 KB at 0x1000) into the program RAM. Here that
 program gets a few instructions behind its end and its reset vector points at them (hook.S):
-with B held at a reset they start the flash app of the rescue area instead. The program is then
+with B and C held at a start they start the flash app of the rescue area instead. The program is then
 kept in the flash in clear (the loader takes that: the rescue start is in clear too) with the
 check sum of the load table set anew. The rescue area (flash app at 0xFF0000, its table at
 0xFFE000) is written as Paramix Studio does it, when it is not there yet.
@@ -72,6 +73,10 @@ def main():
         end -= 1
     at = (end + 0x40 + 15) & ~15
     hook = build_hook(at, pc)
+    # the same bytes work at any address (a multiple of 4): kept for the app
+    blob = bytearray(hook)
+    blob[-4:] = bytes(4)
+    open(os.path.join(HERE, 'hook.bin'), 'wb').write(blob)
     if at + len(hook) > SIZE - 0x100:
         sys.exit('no room behind the first program')
     if any(b not in (0, 0xFF) for b in code[at:at + len(hook)]):

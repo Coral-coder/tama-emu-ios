@@ -27,6 +27,10 @@ const int cmdWriteCommit = 11, cmdWriteFinish = 12, cmdWriteState = 13, cmdClock
 /// into its own firmware on this, as the reset button does.
 const int cmdRestart = 16;
 
+/// The same build: the toy leaves the flash app the way its game goes to sleep and wakes up
+/// again two seconds later, so the game comes back without "continue" and without a date to set.
+const int cmdBackToGame = 17;
+
 // Link values of the Paradise (chunk key, download token and mask), as in Paramix (two mixed tables).
 const List<int> _lvA = [3, 175, 246, 44, 204, 25, 45, 199, 29, 242, 14, 63, 238, 148, 219, 113, 91, 21, 50, 246, 127, 248];
 const List<int> _lvB = [11, 238, 128, 40, 225, 137, 250, 116, 146, 111, 247, 251, 126, 100, 255, 4, 18, 238, 64, 95, 162, 62];
@@ -475,12 +479,15 @@ class Paradise {
   /// Leaves the flash screen: the toy restarts into its game, without its reset button. False
   /// when the flash app on the toy does not know the command (an older one).
   Future<bool> restart() async {
-    try {
-      final r = await link.request(cmdRestart, 0, null, 2000);
-      return r.status == 0;
-    } on FlashTimeout {
-      return false;
+    for (final cmd in [cmdBackToGame, cmdRestart]) {
+      try {
+        final r = await link.request(cmd, 0, null, 2000);
+        if (r.status == 0) return true;
+      } on FlashTimeout {
+        // an older flash app: the next way
+      }
     }
+    return false;
   }
 
   Future<PauFrame> writeState() async {

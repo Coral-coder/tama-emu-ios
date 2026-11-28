@@ -71,6 +71,9 @@ pub struct Tama {
     /// Run a firmware of the wide-panel boards as if it sat on the Paradise's board (its pins,
     /// its panel): to try such a firmware patched for the Paradise.
     carte_paradise: bool,
+    /// The first program as the chip's loader put it into the program RAM: every reset loads it
+    /// anew there (a program that was started from it, or over it, is gone after a reset).
+    pram_depart: Vec<u8>,
     /// The panel lies on its side (the boards with a second program): the screen is given turned.
     couche: bool,
 }
@@ -108,6 +111,7 @@ pub extern "C" fn tama_new() -> *mut Tama {
         boucle: (0, 0, 0, 0),
         etage2: (false, 0, 0, 0),
         couche: false,
+        pram_depart: Vec::new(),
         carte_paradise: false,
         horloge: 0,
         notes: std::collections::VecDeque::new(),
@@ -144,6 +148,7 @@ pub unsafe extern "C" fn tama_load(t: *mut Tama, dump: *const c_char, key: u32, 
             // The dumps were read with a weak battery flag set: without this the firmware shows its
             // battery message and switches off (as Capybara does on load).
             t.m.remplacer_la_pile();
+            t.pram_depart = t.m.bus.pram.data.clone();
             t.armer_etage2();
             if r.bootable { 1 } else { 0 }
         }
@@ -949,6 +954,14 @@ impl Tama {
 
     /// The core was reset (its cycle counter restarted): the deadlines kept in cycles follow.
     fn recaler(&mut self) {
+        // the chip's loader runs at every reset and puts the first program back
+        if !self.pram_depart.is_empty() && self.m.bus.pram.data != self.pram_depart {
+            self.m.bus.pram.data.copy_from_slice(&self.pram_depart);
+            let d = &self.pram_depart;
+            let mot = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+            self.m.cpu.regs.set_reg(13, mot(0));
+            self.m.cpu.regs.pc = mot(4) & !1;
+        }
         self.recomp.clear();
         self.armer_etage2();
         let now = self.m.cpu.cycles;

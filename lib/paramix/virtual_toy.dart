@@ -102,6 +102,7 @@ class VirtualToy {
         counter = u32(p, 0);
         changed = true;
         _reply(d, le32(counter));
+      case cmdBackToGame:
       case cmdRestart:
         _reply(d, Uint8List(0));
         scheduleMicrotask(() => onRestart?.call());
