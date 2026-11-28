@@ -7,6 +7,10 @@ fn main() {
     unsafe {
         let t = tama_core::tama_new();
         let p = CString::new(a[1].clone()).unwrap();
+        // BOARD=paradise: the dump runs on the Paradise's board
+        if std::env::var("BOARD").as_deref() == Ok("paradise") {
+            tama_core::tama_set_board(t, 1);
+        }
         println!("load {}", tama_core::tama_load(t, p.as_ptr(), 0x5AAF34FB, 1));
         let cps = tama_core::tama_cycles_per_second();
         let mut wh = [0u32; 2];
@@ -32,6 +36,11 @@ fn main() {
                 seen.insert(v);
             }
             println!("{i}: {} ms, done {done}, running {}, sleeping {}, pc {:08X}, {} colours", t0.elapsed().as_millis(), tama_core::tama_running(t), tama_core::tama_sleeping(t), d[0], seen.len());
+            if std::env::var("PORTS").is_ok() {
+                let m = tama_core::machine(t);
+                let q = &m.periph.port1;
+                println!("   P1 in {:08X} out {:08X} dir {:08X} mode {:08X} irq en {:08X} st {:08X} every {:?}", q.entrees, q.sorties, q.direction, q.mode, q.irq_enable, q.irq_status, q.periodique);
+            }
             if let Some(out) = a.get(3) {
                 let mut ppm = format!("P6\n{} {}\n255\n", wh[0], wh[1]).into_bytes();
                 for &v in &scr {

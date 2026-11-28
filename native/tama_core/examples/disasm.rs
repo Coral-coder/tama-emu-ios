@@ -10,6 +10,9 @@ fn main() {
     unsafe {
         let t = tama_core::tama_new();
         let p = CString::new(a[1].clone()).unwrap();
+        if std::env::var("BOARD").as_deref() == Ok("paradise") {
+            tama_core::tama_set_board(t, 1);
+        }
         tama_core::tama_load(t, p.as_ptr(), 0x5AAF34FB, 1);
         // `steps` counts console cycles here: the run, as the app does it
         tama_core::tama_run(t, steps, 600_000);

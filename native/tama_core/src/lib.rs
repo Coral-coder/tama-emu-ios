@@ -68,6 +68,9 @@ pub struct Tama {
     horloge: u64,
     notes: std::collections::VecDeque<(u64, f32)>,
     note_dite: f32,
+    /// Run a firmware of the wide-panel boards as if it sat on the Paradise's board (its pins,
+    /// its panel): to try such a firmware patched for the Paradise.
+    carte_paradise: bool,
     /// The panel lies on its side (the boards with a second program): the screen is given turned.
     couche: bool,
 }
@@ -105,6 +108,7 @@ pub extern "C" fn tama_new() -> *mut Tama {
         boucle: (0, 0, 0, 0),
         etage2: (false, 0, 0, 0),
         couche: false,
+        carte_paradise: false,
         horloge: 0,
         notes: std::collections::VecDeque::new(),
         note_dite: 0.0,
@@ -386,7 +390,7 @@ impl Tama {
         let f = &self.m.bus.flash.data;
         let la = f.len() > 0x101000 && &f[0x100000..0x100007] == b"SN_FWIN";
         self.etage2 = (la, 0, 0, 0);
-        self.couche = la;
+        self.couche = la && !self.carte_paradise;
         if la {
             self.lecture_broche = None;
             self.lecture_cherchee = 0;
@@ -399,7 +403,18 @@ impl Tama {
         }
         t.forcees.remove(&Self::AES_BASE);
         // this board has the screen's frame signal on P1.12, where the Paradise has it on P1.10
-        if la {
+        if la && self.carte_paradise {
+            // such a firmware on the Paradise's own board: frame signal on P1.10, a panel of
+            // 128 x 128 that shows the first 128 lines of what is sent
+            use emulator::peripherals::gpio_port::TE_DEMI_PERIODE;
+            self.m.periph.port1.periodique = Some((10, TE_DEMI_PERIODE));
+            // (the frames stay 160 lines long: the buffer takes them whole, and the screen
+            // given out is its first 128 lines, as that panel would show them)
+            if self.m.periph.display.vram.len() != 128 * 160 {
+                self.m.periph.display.vram = vec![0; 128 * 160];
+            }
+        }
+        if self.couche {
             use emulator::peripherals::gpio_port::TE_DEMI_PERIODE;
             self.m.periph.port1.periodique = Some((12, TE_DEMI_PERIODE));
             // and a panel of 128 x 160: the frames the firmware sends are that long
@@ -1187,6 +1202,13 @@ pub unsafe extern "C" fn tama_release(t: *mut Tama, pin: u32) {
     let t = &mut *t;
     let pin = t.broche_touche(pin);
     t.m.relacher(pin);
+}
+
+/// Which board the firmware sits on: 0 its own (told from the dump), 1 the Paradise's whatever
+/// the dump is. Call it before tama_load.
+#[no_mangle]
+pub unsafe extern "C" fn tama_set_board(t: *mut Tama, board: u32) {
+    (*t).carte_paradise = board == 1;
 }
 
 /// The console's clock: cycles run (and skipped asleep) since it was loaded. It only goes on.

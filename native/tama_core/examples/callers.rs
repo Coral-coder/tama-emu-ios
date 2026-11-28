@@ -11,6 +11,9 @@ fn main() {
     unsafe {
         let t = tama_core::tama_new();
         let p = CString::new(a[1].clone()).unwrap();
+        if std::env::var("BOARD").as_deref() == Ok("paradise") {
+            tama_core::tama_set_board(t, 1);
+        }
         tama_core::tama_load(t, p.as_ptr(), 0x5AAF34FB, 1);
         tama_core::tama_run(t, cycles, 600_000);
         let mut seen: HashMap<(u32, u32, u32), u64> = HashMap::new();
