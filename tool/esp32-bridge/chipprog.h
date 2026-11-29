@@ -22,7 +22,21 @@ class ChipProg {
 
   void feed(const uint8_t *d, size_t n, Sink out) {
     for (size_t i = 0; i < n; i++) {
-      if (len < sizeof(in)) in[len++] = d[i];
+      if (!in) {
+        // nothing of the programmer's is held in memory until a frame's first three bytes
+        // (A5 'T' 'P') have come: the bridge needs that memory for Bluetooth
+        pre[plen++] = d[i];
+        while (plen > 0 && !(pre[0] == 0xA5 && (plen < 2 || pre[1] == 'T') && (plen < 3 || pre[2] == 'P'))) {
+          memmove(pre, pre + 1, --plen);
+        }
+        if (plen < 3) continue;
+        plen = 0;
+        if (!grab()) continue;
+        memcpy(in, pre, 3);
+        len = 3;
+        continue;
+      }
+      if (len < IN_MAX) in[len++] = d[i];
       // a frame starts with A5 'T' 'P': anything else in front is dropped
       while (len > 0 && !(in[0] == 0xA5 && (len < 2 || in[1] == 'T') && (len < 3 || in[2] == 'P'))) {
         memmove(in, in + 1, --len);
@@ -35,17 +49,32 @@ class ChipProg {
       }
       if (len < 10 + pl + 4) continue;
       uint32_t want = in[10 + pl] | (in[11 + pl] << 8) | (in[12 + pl] << 16) | ((uint32_t)in[13 + pl] << 24);
+      bool last = in[3] == 5;
       if (crc(in, 10 + pl) == want) handle(in[3], in[4] | (in[5] << 8) | (in[6] << 16) | ((uint32_t)in[7] << 24), in + 10, pl, out);
       len = 0;
+      if (last) drop();  // released: the memory goes back
     }
   }
 
   bool busy() const { return ready; }
 
  private:
-  uint8_t in[10 + 4096 + 4];
-  size_t len = 0;
-  uint8_t sector[4096], now[4096];
+  static const size_t IN_MAX = 10 + 4096 + 4;
+  uint8_t pre[3];
+  size_t plen = 0, len = 0;
+  uint8_t *in = nullptr, *sector = nullptr, *now = nullptr, *f = nullptr;
+  bool grab() {
+    in = (uint8_t *)malloc(IN_MAX), sector = (uint8_t *)malloc(4096), now = (uint8_t *)malloc(4096), f = (uint8_t *)malloc(7 + 4096 + 4);
+    if (in && sector && now && f) return true;
+    drop();
+    return false;
+  }
+  void drop() {
+    release();
+    free(in), free(sector), free(now), free(f);
+    in = sector = now = f = nullptr;
+    len = 0;
+  }
   SPIClass *spi = nullptr;
   int cs = -1, clk = -1, mosi = -1, miso = -1;
   uint32_t hz = 2000000;
@@ -60,7 +89,6 @@ class ChipProg {
   }
 
   void reply(Sink out, uint8_t cmd, uint8_t status, const uint8_t *p, size_t n) {
-    static uint8_t f[7 + 4096 + 4];
     f[0] = 0x5A, f[1] = 'T', f[2] = 'P', f[3] = cmd, f[4] = status, f[5] = n & 255, f[6] = n >> 8;
     if (n) memcpy(f + 7, p, n);
     uint32_t c = crc(f, 7 + n);

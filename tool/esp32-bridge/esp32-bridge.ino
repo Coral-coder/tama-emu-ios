@@ -29,7 +29,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.5"
+#define FW_VERSION "2.6"
 
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4)
 // Heltec WiFi LoRa 32 V3 / V4 (ESP32-S3 with a 0.96" screen): toy line on header pins 47 / 48
@@ -583,7 +583,11 @@ void setup() {
   pinMode(LED, OUTPUT);
   Serial.begin(115200);
   loadSettings();
+#if CONFIG_IDF_TARGET_ESP32
+  Toy.setRxBufferSize(4096);  // the first ESP32 has little memory left beside Bluetooth and Wi-Fi
+#else
   Toy.setRxBufferSize(16384);  // room for the toy line at 2 Mbaud while the screen is drawn
+#endif
   Toy.begin(S.baud, SERIAL_8N1, PIN_RX, PIN_TX);
   // an idle UART line is high: without this an open or loose RX wire reads as a stream of noise
   gpio_pullup_en((gpio_num_t)PIN_RX);
@@ -618,6 +622,7 @@ void setup() {
   screenStart();
 #endif
   Serial.printf("Tama Bridge %s on %s: \"%s\", toy line %u baud (RX %d, TX %d)\n", FW_VERSION, CHIP, S.name.c_str(), S.baud, PIN_RX, PIN_TX);
+  Serial.printf("free memory %u bytes, largest piece %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
 }
 
 void loop() {
