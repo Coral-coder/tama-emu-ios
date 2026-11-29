@@ -40,6 +40,11 @@ const int speedDivider = 6, speedBaud = 2000000;
 /// The same build: the CRC-32 of each of `count` sectors from the offset, in one answer.
 const int cmdSectorSums = 19;
 
+/// The same build: a whole sector in one frame, written and checked on the toy (which leaves a
+/// sector alone that already holds these bytes, and takes a quicker way to erase and program).
+/// The answer: the sum of what the flash holds now, and 0 written, 3 was the same, 1 failed.
+const int cmdSector = 20;
+
 // Link values of the Paradise (chunk key, download token and mask), as in Paramix (two mixed tables).
 const List<int> _lvA = [3, 175, 246, 44, 204, 25, 45, 199, 29, 242, 14, 63, 238, 148, 219, 113, 91, 21, 50, 246, 127, 248];
 const List<int> _lvB = [11, 238, 128, 40, 225, 137, 250, 116, 146, 111, 247, 251, 126, 100, 255, 4, 18, 238, 64, 95, 162, 62];
@@ -528,8 +533,32 @@ class Paradise {
 
   /// One 4 KB sector: data packets, then the commit with its CRC; the device erases, programs,
   /// reads back and compares. A lost answer is asked again; status 2 (buffer mismatch) sends again.
+  bool _noSector = false, _sectorSeen = false;
+
   Future<void> putSector(int s, Uint8List d) async {
     final blk = block, want = crc32(d, 0, sector);
+    // one question a sector, where the flash app can
+    if (!_noSector) {
+      for (var t = 0; t < 3; t++) {
+        try {
+          final r = await link.request(cmdSector, s, Uint8List.sublistView(d, 0, sector), t == 0 && !_sectorSeen ? 2500 : 15000);
+          if (r.status != 0 || r.payload.length != 8) {
+            _noSector = true; // it does not know the command
+            break;
+          }
+          _sectorSeen = true;
+          final st = u32(r.payload, 4);
+          if ((st == 0 || st == 3) && u32(r.payload, 0) == want) return;
+        } on FlashTimeout {
+          if (t == 0 && !_sectorSeen) {
+            _noSector = true; // an older flash app: the Studio's way
+            break;
+          }
+        }
+        _sectorSeen = true;
+      }
+      if (!_noSector) throw FlashError('differs', 'sector ${hex(s)} differs after writing. Keep the device switched on and write again');
+    }
     Future<PauFrame> ask(int type, int off, Uint8List pl, int ms) async {
       for (var t = 0;; t++) {
         try {

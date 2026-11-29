@@ -209,8 +209,9 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
       _phase = 'Connecting';
       _progress = null;
     });
+    // goes on with the app in the background and the screen off; a notification tells the end
     await NativeBridge.keepAlive(true, title: 'Tama', text: 'Changing the game on the toy');
-    await NativeBridge.keepScreenOn(true);
+    unawaited(NativeBridge.askToNotify());
     try {
       final dev = await _connect();
       final d = sf.ParadiseSaveDevice(dev);
@@ -276,7 +277,7 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
     } catch (e) {
       _say('Stopped: ${e is FlashError ? e.message : e}');
     } finally {
-      await NativeBridge.keepScreenOn(false);
+      unawaited(NativeBridge.notify('Quick switch', _log.isEmpty ? 'Finished.' : _log.last));
       if (!(app.backgroundRun && (app.games.isNotEmpty || app.machine != null))) await NativeBridge.keepAlive(false);
       await _loadKept();
       if (mounted) {

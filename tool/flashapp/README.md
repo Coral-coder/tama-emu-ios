@@ -13,6 +13,10 @@ with `tama.patch` and a screen of its own (`make_assets.py`, `screen.png`):
   goes back to 460800 by itself;
 - command 19 answers with the sums of up to 512 sectors at once, and all sums are worked out
   by a table: comparing the toy with a ROM is 16 questions instead of some 4000;
+- command 20 takes a whole sector in one frame and writes it without the two blind waits of
+  about a fifth of a second each that the Studio's writer has: it waits what an erase takes and
+  looks whether the sector reads empty, then whether it reads as sent, and falls back to the
+  Studio's writer when that did not hold. A sector that already holds the bytes is left alone;
 - A or the dial's button held for about two seconds does the same on the toy, without the
   reset button under the case (not while a write is under way, and only once the key has been
   seen released);

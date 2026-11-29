@@ -77,6 +77,21 @@ class VirtualToy {
         _reply(d, Uint8List.fromList(Uint8List.sublistView(flash, off > end ? end : off, end)));
       case cmdCrc:
         _reply(d, le32(crc32(flash, off, u32(p, 0))));
+      case cmdSector:
+        final same = () {
+          for (var i = 0; i < sector; i++) {
+            if (flash[off + i] != p[i]) return false;
+          }
+          return true;
+        }();
+        if (!same) {
+          flash.setAll(off, p);
+          changed = true;
+        }
+        final r = Uint8List(8);
+        w32(r, 0, crc32(flash, off, sector));
+        w32(r, 4, same ? 3 : 0);
+        _reply(d, r);
       case cmdSectorSums:
         final n = u32(p, 0);
         final r = Uint8List(4 * n);
