@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tama chip programmer</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.1.1/dist/web/install-button.js?module"></script>
+  <style>
+    :root { --bg: #f6f2ff; --ink: #2a1e2e; --card: #fff; --accent: #7b5cff; --muted: #6b6078; --bad: #c62828; --good: #2e7d32; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #15121d; --ink: #f2eefa; --card: #221d2e; --accent: #a98cff; --muted: #a89fb8; --bad: #ff8a80; --good: #81c784; } }
+    body { margin: 0; font-family: -apple-system, system-ui, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 28px; margin: 8px 0 4px; }
+    p { line-height: 1.5; color: var(--muted); }
+    .card { background: var(--card); border-radius: 16px; padding: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.08); margin-top: 14px; }
+    .card h2 { font-size: 18px; margin: 0 0 6px; }
+    .card p { font-size: 14px; margin: 0 0 12px; }
+    button, esp-web-install-button [slot="activate"] { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer; font-size: 14px; }
+    button:disabled { opacity: .4; cursor: default; }
+    button.plain { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid rgba(127,127,127,.25); }
+    input[type=number] { width: 58px; padding: 6px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: var(--ink); font-size: 14px; }
+    select { padding: 6px; border-radius: 8px; font-size: 14px; }
+    label { font-size: 13px; color: var(--muted); margin-right: 10px; display: inline-block; margin-bottom: 8px; }
+    progress { width: 100%; height: 14px; margin-top: 10px; }
+    #log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; white-space: pre-wrap; margin-top: 10px; max-height: 260px; overflow: auto; }
+    .bad { color: var(--bad); } .good { color: var(--good); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    #phase { font-weight: 700; margin-top: 10px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Tama chip programmer</h1>
+  <p>For a Tamagotchi Paradise that no longer starts: its flash chip on six wires to an ESP32, written from this page. Chrome or Edge on a computer. Your ROM file stays on your computer: it goes over the USB cable only. <a href="./">Back to the bridge flasher</a></p>
+
+  <div class="card">
+    <h2>1 · Put the firmware on the ESP32</h2>
+    <p>Plug the board in with a USB data cable. Version 2.5 or later holds the chip programmer. If the board is not found, hold its BOOT button while plugging it in.</p>
+    <esp-web-install-button manifest="manifest.json"><button slot="activate">Install firmware</button></esp-web-install-button>
+  </div>
+
+  <div class="card">
+    <h2>2 · Wire the chip</h2>
+    <p>Batteries out of the toy. Hold the toy's reset button down the whole time (tape it), so its own processor keeps off the wires. Leg 1 is at the dot on the chip.</p>
+    <div class="row">
+      <label>Board <select id="preset"></select></label>
+    </div>
+    <table>
+      <tr><th>Chip leg</th><th>What</th><th>ESP32 pin</th></tr>
+      <tr><td>1</td><td>chip select</td><td>GPIO <input type="number" id="cs" min="0" max="48"></td></tr>
+      <tr><td>2</td><td>data out</td><td>GPIO <input type="number" id="miso" min="0" max="48"></td></tr>
+      <tr><td>4</td><td>ground</td><td>GND</td></tr>
+      <tr><td>5</td><td>data in</td><td>GPIO <input type="number" id="mosi" min="0" max="48"></td></tr>
+      <tr><td>6</td><td>clock</td><td>GPIO <input type="number" id="clk" min="0" max="48"></td></tr>
+      <tr><td>8</td><td>power</td><td>3V3 (never 5 V)</td></tr>
+    </table>
+    <p style="margin-top:10px">Legs 3 and 7 stay free. <label>Speed <select id="khz"><option value="500">0.5 MHz (long or loose wires)</option><option value="2000" selected>2 MHz</option><option value="8000">8 MHz (short wires)</option></select></label></p>
+  </div>
+
+  <div class="card">
+    <h2>3 · The chip</h2>
+    <p>Nothing is written before the chip answers with its name as a 16 MB flash.</p>
+    <div class="row">
+      <button id="connect">Connect the ESP32</button>
+      <button id="ident" disabled>Read the chip's name</button>
+      <button id="backup" class="plain" disabled>Save what is on it to a file</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <input type="file" id="rom" accept=".bin,.rom,application/octet-stream">
+      <button id="write" disabled>Write this ROM</button>
+      <button id="cancel" class="plain" disabled>Cancel</button>
+    </div>
+    <div id="phase"></div>
+    <progress id="bar" value="0" max="1" hidden></progress>
+    <div id="log"></div>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const PRESETS = [['ESP32-S3', 10, 12, 11, 13], ['ESP32 (classic)', 5, 18, 23, 19], ['ESP32-C3', 7, 4, 6, 5], ['ESP32-C6', 18, 19, 20, 21]];
+PRESETS.forEach((p, i) => $('preset').add(new Option(p[0], i)));
+function fill() { const p = PRESETS[$('preset').value]; $('cs').value = p[1]; $('clk').value = p[2]; $('mosi').value = p[3]; $('miso').value = p[4]; }
+$('preset').onchange = fill; fill();
+
+function say(s, cls) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('log').prepend(d); }
+function phase(s, v) { $('phase').textContent = s; $('bar').hidden = v == null; if (v != null) $('bar').value = v; }
+
+const T = new Uint32Array(256);
+for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[i] = c >>> 0; }
+function crc32(b, o = 0, n = b.length - o) { let c = 0xFFFFFFFF; for (let i = o; i < o + n; i++) c = T[(c ^ b[i]) & 255] ^ (c >>> 8); return (~c) >>> 0; }
+const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
+
+// ---- the serial port ----
+let port, reader, writer, rx = new Uint8Array(0), wake = null, busy = false, stop = false, chipId = null;
+async function pump() {
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const n = new Uint8Array(rx.length + value.length); n.set(rx); n.set(value, rx.length); rx = n;
+      if (wake) { const w = wake; wake = null; w(); }
+    }
+  } catch (e) { say('The port closed: ' + e.message, 'bad'); }
+  port = null; chipId = null; buttons();
+}
+async function ask(cmd, addr, payload, ms = 4000) {
+  const f = new Uint8Array(10 + payload.length + 4);
+  f.set([0xA5, 0x54, 0x50, cmd, addr & 255, addr >>> 8 & 255, addr >>> 16 & 255, addr >>> 24 & 255, payload.length & 255, payload.length >> 8]);
+  f.set(payload, 10);
+  const c = crc32(f, 0, 10 + payload.length);
+  f.set([c & 255, c >>> 8 & 255, c >>> 16 & 255, c >>> 24], 10 + payload.length);
+  rx = new Uint8Array(0);
+  await writer.write(f);
+  const end = Date.now() + ms;
+  for (;;) {
+    // an answer starts with 5A 'T' 'P'; the board's own text in between is skipped
+    let o = 0;
+    while (o < rx.length && !(rx[o] == 0x5A && (o + 1 >= rx.length || rx[o + 1] == 0x54) && (o + 2 >= rx.length || rx[o + 2] == 0x50))) o++;
+    if (o) rx = rx.subarray(o);
+    if (rx.length >= 7) {
+      const n = rx[5] | rx[6] << 8;
+      if (n > 4096) { rx = rx.subarray(1); continue; }
+      if (rx.length >= 11 + n) {
+        if (crc32(rx, 0, 7 + n) == u32(rx, 7 + n) && rx[3] == cmd) { const r = [rx[4], rx.slice(7, 7 + n)]; rx = rx.subarray(11 + n); return r; }
+        rx = rx.subarray(1); continue;
+      }
+    }
+    const left = end - Date.now();
+    if (left <= 0) throw new Error('The programmer does not answer. Is the board on firmware 2.5 or later, and is this its port?');
+    await new Promise(r => { wake = r; setTimeout(r, left); });
+  }
+}
+const le16 = v => [v & 255, v >> 8], le32 = v => [v & 255, v >>> 8 & 255, v >>> 16 & 255, v >>> 24 & 255];
+async function setup() {
+  const pins = ['cs', 'clk', 'mosi', 'miso'].map(i => parseInt($(i).value, 10));
+  if (pins.some(isNaN) || new Set(pins).size != 4) throw new Error('Four different pin numbers are needed.');
+  const khz = +$('khz').value;
+  const [st, p] = await ask(1, 0, [...pins, ...le16(khz)]);
+  if (st != 0 || p.length != 4) throw new Error('The programmer refused the pins.');
+  return [p[0] << 16 | p[1] << 8 | p[2], p[3]];
+}
+async function read(a, n) { const [st, p] = await ask(2, a, le16(n)); if (st != 0 || p.length != n) throw new Error('Reading at 0x' + a.toString(16) + ' failed.'); return p; }
+async function crcOf(a, n) { const [st, p] = await ask(3, a, le32(n), 20000); if (st != 0 || p.length != 4) throw new Error('No check sum at 0x' + a.toString(16) + '.'); return u32(p, 0); }
+async function writeSector(a, d) {
+  for (let t = 0; t < 3; t++) {
+    try {
+      const [st, p] = await ask(4, a, d, 8000);
+      if ((st == 0 || st == 3) && p.length == 4 && u32(p, 0) == crc32(d)) return st == 0;
+    } catch (e) { if (t == 2) throw e; }
+  }
+  throw new Error('Sector 0x' + a.toString(16) + ' does not hold what was written. Check the wires.');
+}
+const plausible = id => id != 0 && id != 0xFFFFFF && (id & 255) == 0x18;
+const hex6 = id => id.toString(16).padStart(6, '0').toUpperCase();
+function maker(id) { return ({ 0xC2: 'Macronix', 0xEF: 'Winbond', 0xC8: 'GigaDevice', 0x20: 'XMC / Micron', 0x0B: 'XTX' })[id >> 16] || 'maker 0x' + (id >> 16).toString(16); }
+
+async function identify() {
+  // twice the same answer: one lucky read on a loose wire is not enough
+  const [a, st] = await setup(); const [b] = await setup();
+  chipId = null;
+  if (a != b) { say('The chip answers differently each time (' + hex6(a) + ', ' + hex6(b) + '): a loose wire, or the toy\'s processor is talking too. Hold its reset down. Nothing is written.', 'bad'); return false; }
+  if (!plausible(a)) {
+    say('The chip does not answer as a 16 MB flash (it says ' + hex6(a) + '). ' + (a == 0 || a == 0xFFFFFF ? 'Nothing comes back: check every wire, 3.3 V and ground, and that the toy\'s reset is held down.' : 'That looks like a bad contact.') + ' Nothing is written.', 'bad');
+    return false;
+  }
+  chipId = a;
+  say('Chip found: ' + maker(a) + ', id ' + hex6(a) + (st & 0x3C ? ' (write protected: lifted when writing)' : '') + '.', 'good');
+  return true;
+}
+
+// ---- which ROM is this (the id page of the Paradise editions) ----
+function editionOf(rom) {
+  const foot = (a, id, c) => { const k = u32(rom, a + 0xFF8); return ((k + id) >>> 0) == c && u32(rom, a + 0xFFC) == ((~k) >>> 0); };
+  const P = [['Land / Water / Sky', 0xD49000, [1, 2, 3], 0x70169E2C], ['Jade Forest', 0xD49000, [4], 0x849633DB], ['Tropical / Glacier', 0xD29000, [4, 5, 6], 0x96CB83B8]];
+  for (const at of [0xD85000, 0xEFD000]) if (u32(rom, at) == 7 && foot(at, 7, 0x99431749)) return 'Neon Planets';
+  for (const [name, page, ids, c] of P) for (const at of [page, 0xEFD000]) { const id = u32(rom, at); if (ids.includes(id) && foot(at, id, c)) return name; }
+  return null;
+}
+
+function buttons() {
+  const on = !!port && !busy, ok = on && chipId != null;
+  $('connect').textContent = port ? 'Disconnect' : 'Connect the ESP32';
+  $('connect').disabled = busy; $('ident').disabled = !on; $('backup').disabled = !ok;
+  $('write').disabled = !ok || !$('rom').files.length; $('cancel').disabled = !busy;
+}
+$('rom').onchange = buttons;
+async function task(f) {
+  if (busy) return; busy = true; stop = false; buttons();
+  let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  try { await f(); } catch (e) { say('Stopped: ' + e.message, 'bad'); }
+  try { lock?.release(); } catch (e) {}
+  busy = false; phase('', null); buttons();
+}
+$('cancel').onclick = () => { stop = true; };
+
+$('connect').onclick = async () => {
+  if (!('serial' in navigator)) { say('This browser cannot open serial ports. Use Chrome or Edge on a computer.', 'bad'); return; }
+  if (port) { try { await reader.cancel(); writer.releaseLock(); await port.close(); } catch (e) {} port = null; chipId = null; buttons(); return; }
+  try {
+    const p = await navigator.serial.requestPort();
+    await p.open({ baudRate: 115200, bufferSize: 65536 });
+    // (opening the port restarts some boards: keep its reset lines idle and give it a moment)
+    try { await p.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
+    port = p; reader = p.readable.getReader(); writer = p.writable.getWriter(); pump();
+    say('Port open. Waiting for the board to start…');
+    await new Promise(r => setTimeout(r, 2500));
+    buttons();
+    await task(identify);
+  } catch (e) { say('Not connected: ' + e.message, 'bad'); }
+};
+$('ident').onclick = () => task(identify);
+
+$('backup').onclick = () => task(async () => {
+  if (!await identify()) return;
+  const img = new Uint8Array(0x1000000), t0 = Date.now();
+  for (let a = 0; a < img.length; a += 4096) {
+    if (stop) throw new Error('Cancelled.');
+    img.set(await read(a, 4096), a);
+    if (a % 0x10000 == 0) phase('Reading the chip  ' + Math.round(a / img.length * 100) + ' %', a / img.length);
+  }
+  // read twice where it counts: the whole chip's sum must match what arrived
+  phase('Checking what was read', null);
+  for (let a = 0; a < img.length; a += 0x100000) if (await crcOf(a, 0x100000) != crc32(img, a, 0x100000)) throw new Error('The chip read differently the second time at 0x' + a.toString(16) + ': a loose wire. The file is not saved.');
+  const d = new Date(), two = v => String(v).padStart(2, '0');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([img]));
+  link.download = 'tama-chip-' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + '.bin';
+  link.click();
+  say('The chip\'s 16 MB are saved as ' + link.download + ' (' + Math.round((Date.now() - t0) / 1000) + ' s). It holds: ' + (editionOf(img) || 'no Paradise game this page knows') + '.', 'good');
+});
+
+$('write').onclick = () => task(async () => {
+  const file = $('rom').files[0];
+  const img = new Uint8Array(await file.arrayBuffer());
+  if (img.length != 0x1000000) throw new Error(file.name + ' is not 16 MB: not a whole image of the toy\'s chip. Not written.');
+  const ed = editionOf(img);
+  if (!ed) throw new Error(file.name + ' is not a ROM for the Paradise toy (My Lab and other toys\' ROMs leave it dark). Not written.');
+  if (!await identify()) return;
+  if (!confirm(file.name + ' (' + ed + ') replaces everything on the toy\'s chip, the save too. Write it?')) return;
+  const t0 = Date.now(), blocks = [];
+  for (let a = 0; a < img.length; a += 0x10000) {
+    if (stop) throw new Error('Cancelled. Nothing was written.');
+    if (await crcOf(a, 0x10000) != crc32(img, a, 0x10000)) blocks.push(a);
+    phase('Looking what differs  ' + Math.round((a + 0x10000) / img.length * 100) + ' %', (a + 0x10000) / img.length);
+  }
+  let written = 0, done = 0;
+  for (const b of blocks) {
+    for (let a = b; a < b + 0x10000; a += 4096) {
+      if (stop) throw new Error('Cancelled. The chip is part old, part new: write again before using the toy.');
+      if (await writeSector(a, img.subarray(a, a + 4096))) written++;
+    }
+    done++;
+    phase('Writing  ' + Math.round(done / blocks.length * 100) + ' %', done / blocks.length);
+  }
+  for (let a = 0; a < img.length; a += 0x10000) {
+    if (await crcOf(a, 0x10000) != crc32(img, a, 0x10000)) throw new Error('After writing, the chip differs at 0x' + a.toString(16) + '. Write again.');
+    phase('Checking  ' + Math.round((a + 0x10000) / img.length * 100) + ' %', (a + 0x10000) / img.length);
+  }
+  try { await ask(5, 0, [], 1500); } catch (e) {}
+  chipId = null;
+  say('Done in ' + Math.round((Date.now() - t0) / 1000) + ' s: ' + written + ' sectors written, the whole chip checked against ' + file.name + '. Take the wires off, let go of reset, put the batteries in and press reset once.', 'good');
+});
+buttons();
+</script>
+</body>
+</html>

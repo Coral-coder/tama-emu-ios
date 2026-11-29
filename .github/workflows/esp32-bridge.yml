@@ -119,7 +119,7 @@ jobs:
           set -e
           FW=$(sed -nE 's/^#define FW_VERSION "([^"]+)"/\1/p' tool/esp32-bridge/esp32-bridge.ino)
           mkdir -p site
-          cp tool/esp32-bridge/web/index.html site/
+          cp tool/esp32-bridge/web/*.html site/
           cp fw/*.bin site/
           python3 - "$FW" <<'PY'
           import json, sys
