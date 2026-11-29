@@ -50,7 +50,8 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
   @override
   void initState() {
     super.initState();
-    _emergency = app.prefs.getBool('qs_emergency') ?? true;
+    // off unless asked for: on a real toy a ROM with it came up in the flash screen at every start
+    _emergency = app.prefs.getBool('qs_emergency2') ?? false;
     app.serial.addListener(_changed);
     _loadKept();
   }
@@ -267,7 +268,7 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
             title: Text(t == null ? 'No dongle connected' : 'Dongle: ${t.label}'),
             subtitle: Text(t == null
                 ? 'Tap to connect it.'
-                : 'Put the toy on its flash screen: hold B and C and press reset (ROMs written from here), or its download screen. Then tap a game.'),
+                : 'Put the toy on its download screen (or leave it on the flash screen if it is there), then tap a game.'),
             onTap: t == null ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HardwareScreen())) : null,
           ),
         ),
@@ -297,14 +298,14 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
             ),
           ),
         SwitchListTile(
-          title: const Text('B and C into the flash screen'),
-          subtitle: const Text('Every ROM written from here gets it: hold B and C while the toy starts (reset, or waking it) and it comes up ready to be written, without the download screen.'),
+          title: const Text('B and C into the flash screen (experimental)'),
+          subtitle: const Text('Leave this off for now. A ROM written with it came up in the flash screen at every start on a real toy. If your toy does that: write the game again with this off.'),
           value: _emergency,
           onChanged: _busy
               ? null
               : (v) {
                   setState(() => _emergency = v);
-                  app.prefs.setBool('qs_emergency', v);
+                  app.prefs.setBool('qs_emergency2', v);
                 },
         ),
         const Padding(

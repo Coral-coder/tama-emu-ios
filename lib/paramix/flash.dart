@@ -566,19 +566,25 @@ class Paradise {
     return img;
   }
 
-  bool _noSums = false;
+  bool _noSums = false, _sums = false;
 
   /// The sums of [count] sectors from [off] in one question; null with a flash app that does
   /// not know it (then the sums are asked for one by one, as Paramix Studio does).
   Future<List<int>?> sectorSums(int off, int count) async {
     if (_noSums) return null;
     try {
+      if (!_sums) {
+        // does it know the question at all? One sector answers at once
+        final r = await link.request(cmdSectorSums, off, le32(1), 1500);
+        if (r.status != 0 || r.payload.length != 4) throw FlashTimeout('sums');
+        _sums = true;
+      }
       final r = await link.request(cmdSectorSums, off, le32(count), 30000);
       if (r.status == 0 && r.payload.length == 4 * count) return [for (var i = 0; i < count; i++) u32(r.payload, 4 * i)];
     } on FlashTimeout {
       // an older flash app
     }
-    _noSums = true;
+    if (!_sums) _noSums = true;
     return null;
   }
 
