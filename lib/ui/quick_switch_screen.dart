@@ -52,8 +52,7 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
   @override
   void initState() {
     super.initState();
-    // off unless asked for: on a real toy a ROM with it came up in the flash screen at every start
-    _emergency = app.prefs.getBool('qs_emergency2') ?? false;
+    _emergency = app.prefs.getBool('qs_emergency3') ?? true;
     app.serial.addListener(_changed);
     _loadKept();
     _refreshUsb();
@@ -180,7 +179,8 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
 
   /// The ROM with the way into the flash app by B and C, when it can take it.
   Future<Uint8List> _withKeys(RomEntry e, Uint8List rom) async {
-    if (!_emergency) return rom;
+    final tryOut = madeForTheToy(rom);
+    if (!_emergency && !tryOut) return rom;
     _hook ??= (await rootBundle.load('assets/paramix/hook.bin')).buffer.asUint8List();
     if (hasEmergency(rom, _hook!)) return rom;
     final core = ParadiseCore.instance;
@@ -190,8 +190,10 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
     try {
       if (h.load((await lib.romFile(e)).path, app.paradiseKey(e)) != 1) return rom;
       final plain = h.memRead(2, 0, 0x10000);
-      final out = withEmergency(rom, plain, _hook!);
+      final out = withEmergency(rom, plain, _hook!, toggle: tryOut);
+      if (out == null && tryOut) throw 'This try-out ROM cannot take its way back into the flash screen: not written.';
       if (out == null) _say('This ROM cannot take the B and C way into the flash screen; written as it is.');
+      if (out != null && tryOut) _say('A try-out ROM: if the screen stays dark, press reset once and the toy is in the flash screen again (reset again: the ROM).');
       return out ?? rom;
     } finally {
       h.dispose();
@@ -235,7 +237,7 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
         // 3: the next ROM. Only a ROM made for this toy: another board's firmware (My Lab) starts
         // on it with a dark screen and no way back short of a chip programmer
         final plain = await lib.bytes(next);
-        if (edition(plain) == null) {
+        if (edition(plain) == null && !madeForTheToy(plain)) {
           _say('${next.name} is not a ROM for the Paradise toy (it is made for another board). It is not written: the toy would stay dark.');
           return;
         }
@@ -357,14 +359,14 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
             ),
           ),
         SwitchListTile(
-          title: const Text('B and C into the flash screen (experimental)'),
-          subtitle: const Text('Leave this off for now. A ROM written with it came up in the flash screen at every start on a real toy. If your toy does that: write the game again with this off.'),
+          title: const Text('B and C into the flash screen'),
+          subtitle: const Text('Every ROM written from here gets it: hold B and C while the toy starts (reset, or waking it) and it comes up ready to be written. If a toy comes up in the flash screen at every start instead, write the game again with this off and tell me.'),
           value: _emergency,
           onChanged: _busy
               ? null
               : (v) {
                   setState(() => _emergency = v);
-                  app.prefs.setBool('qs_emergency2', v);
+                  app.prefs.setBool('qs_emergency3', v);
                 },
         ),
         const Padding(

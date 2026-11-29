@@ -57,16 +57,27 @@ place of the Paradise's P1.5 and P1.9, which its own firmware drives low.
 the emulator the patched My Lab with it starts as before, and comes up in the flash app with B
 held.
 
-## What is not solved
+## Where it stands now
 
-- **The picture.** The program draws 160 x 128 into a buffer that lies on its side and sends
-  all 160 lines. A panel of 128 lines shows the first 128, sideways: that is what the emulator
-  shows in this mode. Upright needs the panel told to swap its axes (its MADCTL command) and
-  the frame cut to 128 x 128, so 32 columns of every screen are lost. Not done.
-- **The panel's lines.** The Paradise's panel wants P1.5 (chip select) and P1.9 (power) driven;
-  My Lab never touches them and drives P0.8 and P2.3 instead. On the Paradise P0.8 is the
-  dial's button. Which of My Lab's lines is which is not known yet, and the emulator does not
-  model them: it shows a picture whatever these lines do. A real Paradise would stay dark
-  until this is right.
-- **The panel's start-up commands** are My Lab's panel's, not the Paradise's.
-- Sound, the link port, sleep and wake-up on a key were not looked at.
+`tool/mylab_on_paradise.py` makes the whole change (49 places): the pins as above in the main
+program and in the boot loader, the frame signal's interrupt, the keys' table, the panel's
+direction (MADCTL 0x68), its window (the Paradise's 128 x 128 with its offsets, the axes
+swapped), 128 of the 160 lines of every frame, and the Paradise's panel lines before every
+transfer (`tool/mylab_pins.S`). The result is in the app as "My Lab for the toy".
+
+Checked in the emulator, on the Paradise's board (`examples/glass.rs` follows what the firmware
+tells the panel and lays the picture out as that controller would; with the Paradise's own
+firmware it gives the Paradise's picture): the picture stands upright, 16 columns short at the
+left and the right; A moves the menu's cursor, B confirms; the lab and its first game come up.
+
+Not checked, because the emulator does not model it: whether the panel's lines and pin
+functions are right on the real board (they are the Paradise firmware's own values for port 1),
+the backlight, sound, the link port, sleep and waking.
+
+So it is written to a toy only with the way back built in (`tool/emergency`, `--toggle`): one
+press of reset and the toy is in the flash app, whatever the screen shows.
+
+## Still open
+
+- 32 columns of every screen are lost (My Lab draws 160 wide).
+- Everything in "not checked" above.

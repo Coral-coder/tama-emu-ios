@@ -28,7 +28,13 @@ fn main() {
         // OUT=<prefix>: the screen of every second as a picture
         let frame: Vec<u8> = std::env::var("FRAME").ok().map(|h| (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap()).collect()).unwrap_or_default();
         let mut scr = vec![0u16; 128 * 128];
+        // RESETS=<n>: the reset button after every two seconds, n times in all
+        let resets: u64 = std::env::var("RESETS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         for i in 0..secs {
+            if i > 0 && i % 2 == 0 && i / 2 <= resets {
+                tama_core::tama_reset(t);
+                println!("   -- reset --");
+            }
             if i == 2 && !frame.is_empty() {
                 for &pin in &pins {
                     tama_core::machine(t).relacher(pin);

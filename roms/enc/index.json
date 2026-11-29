@@ -37,7 +37,15 @@
   "kind": "paradise",
   "size": 16777216,
   "file": "paradise-my-lab.bin.gz",
-  "note": "your ROM"
+  "note": "For the app only: on the toy the screen stays dark"
+ },
+ {
+  "id": "paradise-my-lab-toy",
+  "name": "Tamagotchi Paradise \u00b7 My Lab for the toy",
+  "kind": "paradise",
+  "size": 16777216,
+  "file": "paradise-my-lab-toy.bin.gz",
+  "note": "Try-out: My Lab made over for the Paradise toy. Never run on a real toy."
  },
  {
   "id": "paradise-neon-planets",

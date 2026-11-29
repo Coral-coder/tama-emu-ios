@@ -2,7 +2,10 @@
 """Adds the emergency way into the flash app to a ROM: hold B and C and press reset
 (or wake the sleeping toy with both held).
 
-    hook.py <ROM in> <ROM out> [flash app]
+    hook.py [--toggle] <ROM in> <ROM out> [flash app]
+
+--toggle is for a ROM that is still being tried out: every second start in a row without the
+power going (press reset once) is the flash app, whatever the keys do.
 
 The chip's loader copies the first program (64 KB at 0x1000) into the program RAM. Here that
 program gets a few instructions behind its end and its reset vector points at them (hook.S):
@@ -43,7 +46,7 @@ def decrypt_code(d, device_key):
             out += pt[::-1]
     return out
 
-def build_hook(at, original):
+def build_hook(at, original, toggle=False):
     with tempfile.TemporaryDirectory() as t:
         o, e, b = (os.path.join(t, n) for n in ('h.o', 'h.elf', 'h.bin'))
         subprocess.run(['clang', '--target=thumbv7em-none-eabi', '-mcpu=cortex-m4', '-c', os.path.join(HERE, 'hook.S'), '-o', o], check=True)
@@ -52,12 +55,14 @@ def build_hook(at, original):
         subprocess.run(['ld.lld', '-T', ld, '--no-rosegment', o, '-o', e], check=True)
         subprocess.run(['llvm-objcopy', '-O', 'binary', '-j', '.text', e, b], check=True)
         code = bytearray(open(b, 'rb').read())
-    code[-4:] = struct.pack('<I', original)
+    code[-8:] = struct.pack('<II', 1 if toggle else 0, original)
     return bytes(code)
 
 def main():
-    src, out = sys.argv[1:3]
-    app = open(sys.argv[3] if len(sys.argv) > 3 else os.path.join(HERE, '..', 'flashapp', 'flashapp.bin'), 'rb').read()
+    args = [a for a in sys.argv[1:] if a != '--toggle']
+    toggle = '--toggle' in sys.argv
+    src, out = args[:2]
+    app = open(args[2] if len(args) > 2 else os.path.join(HERE, '..', 'flashapp', 'flashapp.bin'), 'rb').read()
     d = bytearray(open(src, 'rb').read())
     if d[:8] != b'SONIXDEV' or len(d) != 0x1000000:
         sys.exit('not a 16 MB dump of this chip')
@@ -72,10 +77,10 @@ def main():
     while end > 0 and code[end - 1] in (0, 0xFF):
         end -= 1
     at = (end + 0x40 + 15) & ~15
-    hook = build_hook(at, pc)
+    hook = build_hook(at, pc, toggle)
     # the same bytes work at any address (a multiple of 4): kept for the app
     blob = bytearray(hook)
-    blob[-4:] = bytes(4)
+    blob[-8:] = bytes(8)
     open(os.path.join(HERE, 'hook.bin'), 'wb').write(blob)
     if at + len(hook) > SIZE - 0x100:
         sys.exit('no room behind the first program')

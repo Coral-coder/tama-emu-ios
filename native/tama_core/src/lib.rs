@@ -74,6 +74,8 @@ pub struct Tama {
     /// The first program as the chip's loader put it into the program RAM: every reset loads it
     /// anew there (a program that was started from it, or over it, is gone after a reset).
     pram_depart: Vec<u8>,
+    /// The dump is of the kind with a second program (whatever board it runs on).
+    etage2_type: bool,
     /// The panel lies on its side (the boards with a second program): the screen is given turned.
     couche: bool,
 }
@@ -111,6 +113,7 @@ pub extern "C" fn tama_new() -> *mut Tama {
         boucle: (0, 0, 0, 0),
         etage2: (false, 0, 0, 0),
         couche: false,
+        etage2_type: false,
         pram_depart: Vec::new(),
         carte_paradise: false,
         horloge: 0,
@@ -394,7 +397,13 @@ impl Tama {
     fn armer_etage2(&mut self) {
         let f = &self.m.bus.flash.data;
         let la = f.len() > 0x101000 && &f[0x100000..0x100007] == b"SN_FWIN";
+        // a dump of that kind made over for the Paradise's board says so itself (tool/mylab_on_paradise.py)
+        const MARQUE: &[u8] = b"TAMA: MY LAB FOR THE PARADISE BOARD";
+        if la && f.len() > 0x195200 && &f[0x195110..0x195110 + MARQUE.len()] == MARQUE {
+            self.carte_paradise = true;
+        }
         self.etage2 = (la, 0, 0, 0);
+        self.etage2_type = la;
         self.couche = la && !self.carte_paradise;
         if la {
             self.lecture_broche = None;
@@ -1170,7 +1179,19 @@ pub unsafe extern "C" fn tama_screen(t: *mut Tama, out: *mut u16) -> i32 {
     }
     let d = &mut t.m.periph.display;
     let n = d.vram.len().min(128 * 128);
-    std::ptr::copy_nonoverlapping(d.vram.as_ptr(), out, n);
+    if t.carte_paradise && t.etage2_type && d.vram.len() >= 128 * 128 {
+        // the wide-panel firmware made over for the Paradise's panel: it tells that panel to swap
+        // its axes and mirror one (MADCTL 0x68) and sends 128 x 128; the panel lays the stream
+        // out like this (examples/glass.rs follows the commands themselves and gives the same)
+        let o = std::slice::from_raw_parts_mut(out, 128 * 128);
+        for gy in 0..128 {
+            for gx in 0..128 {
+                o[gy * 128 + gx] = d.vram[(127 - gx) * 128 + gy];
+            }
+        }
+    } else {
+        std::ptr::copy_nonoverlapping(d.vram.as_ptr(), out, n);
+    }
     let changed = d.dirty;
     d.dirty = false;
     changed as i32

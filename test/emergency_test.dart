@@ -29,4 +29,24 @@ void main() {
     expect(hasEmergency(b, hook), isFalse);
     expect(withEmergency(out, plain, hook), isNull); // not twice: the sum no longer fits the plain program
   });
+
+  test('a try-out ROM gets the reset toggle', () {
+    final rom = Platform.environment['TRY_ROM'], ref = Platform.environment['TRY_REF'];
+    final core = ParadiseCore.instance;
+    if (rom == null || ref == null || core == null) {
+      markTestSkipped('no dump / core');
+      return;
+    }
+    final hook = File('tool/emergency/hook.bin').readAsBytesSync();
+    final h = ParadiseHandle(core);
+    expect(h.load(rom, 0x5AAF34FB), 1);
+    expect(h.screenSize(), (128, 128)); // it says itself that it sits on the Paradise's board
+    final plain = h.memRead(2, 0, 0x10000);
+    h.dispose();
+    final b = File(rom).readAsBytesSync();
+    expect(madeForTheToy(b), isTrue);
+    final out = withEmergency(b, plain, hook, toggle: true)!;
+    final want = File(ref).readAsBytesSync();
+    expect(Uint8List.sublistView(out, 0, 0xFF0000), Uint8List.sublistView(want, 0, 0xFF0000));
+  });
 }
