@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bridge_flash_screen.dart';
 import '../services/dongle.dart';
 import '../services/serial/serial_hub.dart';
 
@@ -99,6 +101,14 @@ class _DongleScreenState extends State<DongleScreen> {
           ),
         const SizedBox(height: 8),
         _scanning ? const Center(child: CircularProgressIndicator()) : FilledButton.icon(onPressed: _startScan, icon: const Icon(Icons.search), label: const Text('Look again')),
+        if (Platform.isAndroid) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BridgeFlashScreen())),
+            icon: const Icon(Icons.usb),
+            label: const Text('Flash a board over USB (new board, or a firmware too old to update itself)'),
+          ),
+        ],
         const SizedBox(height: 16),
         const Text('No bridge yet? An ESP32 board and the Windows flasher from the repository\'s Releases page (esp32-bridge-…) make one.',
             style: TextStyle(fontSize: 12, color: Colors.white54)),

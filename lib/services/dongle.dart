@@ -169,6 +169,31 @@ class Dongle extends ChangeNotifier {
     }
   }
 
+  /// The newest complete image for a board (what goes onto an empty board over USB, at address
+  /// 0): (version, build, url, size), or null. [slug] names the board as the releases do.
+  static Future<({String version, int build, String url, int size})?> latestImage(String slug) async {
+    final client = HttpClient()..userAgent = 'Tama-app-updater';
+    try {
+      final req = await client.getUrl(Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=40'));
+      req.headers.set('Accept', 'application/vnd.github+json');
+      final res = await req.close().timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      for (final r in jsonDecode(await res.transform(utf8.decoder).join()) as List) {
+        final m = RegExp(r'^esp32-bridge-([0-9.]+)-(\d+)$').firstMatch('${r['tag_name']}');
+        if (m == null) continue;
+        final a = (r['assets'] as List).cast<Map>().where((a) => a['name'] == 'tama-bridge-$slug.bin').firstOrNull;
+        if (a == null) continue;
+        return (version: m.group(1)!, build: int.parse(m.group(2)!), url: a['browser_download_url'] as String, size: (a['size'] as num).toInt());
+      }
+      return null;
+    } catch (e) {
+      debugPrint('firmware check: $e');
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
   Future<Map<String, dynamic>> _otaAsk(Map<String, dynamic> m, Duration wait) async {
     final c = Completer<Map<String, dynamic>>();
     _otaReply = c;
