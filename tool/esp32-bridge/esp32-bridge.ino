@@ -22,12 +22,14 @@
 #include <WiFi.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
+
+#include "chipprog.h"
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4) || defined(BOARD_TLORA_V161)
 #include <SSD1306Wire.h>
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.4"
+#define FW_VERSION "2.5"
 
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4)
 // Heltec WiFi LoRa 32 V3 / V4 (ESP32-S3 with a 0.96" screen): toy line on header pins 47 / 48
@@ -283,6 +285,15 @@ void scanPeers() {
 
 // ---- Wi-Fi --------------------------------------------------------------------------------------
 WiFiServer server(23);
+
+// The chip programmer (chipprog.h): on the USB serial port, and on TCP port 2324.
+ChipProg chip;
+WiFiServer chipServer(2324);
+WiFiClient chipClient;
+void chipToUsb(const uint8_t *d, size_t n) { Serial.write(d, n); }
+void chipToTcp(const uint8_t *d, size_t n) {
+  if (chipClient && chipClient.connected()) chipClient.write(d, n);
+}
 WiFiClient client;
 
 void startWifi() {
@@ -300,6 +311,7 @@ void startWifi() {
     WiFi.softAP("Tama-Bridge", S.apPass.length() >= 8 ? S.apPass.c_str() : "tamagotchi");
   }
   server.begin();
+  chipServer.begin();
   server.setNoDelay(true);
   MDNS.begin("tama-bridge");
   MDNS.addService("tama", "tcp", 23);
@@ -623,6 +635,24 @@ void loop() {
 #endif
     delay(5);
     return;
+  }
+  // the chip programmer's two doors
+  {
+    uint8_t cb[512];
+    int k = Serial.available();
+    if (k > 0) {
+      k = Serial.readBytes(cb, min(k, (int)sizeof(cb)));
+      chip.feed(cb, k, chipToUsb);
+    }
+    if (chipServer.hasClient()) {
+      if (chipClient) chipClient.stop();
+      chipClient = chipServer.available();
+      chipClient.setNoDelay(true);
+    }
+    while (chipClient && chipClient.connected() && chipClient.available()) {
+      k = chipClient.read(cb, sizeof(cb));
+      if (k > 0) chip.feed(cb, k, chipToTcp);
+    }
   }
   peerTry();
   if (server.hasClient()) {

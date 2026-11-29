@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'chip_programmer_screen.dart';
 import 'device_screen.dart';
 import 'menu_fields_screen.dart';
 import 'names_screen.dart';
@@ -49,6 +50,14 @@ class ParamixMenu extends StatelessWidget {
               title: const Text('Paramix Studio: everything', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
               subtitle: const Text('The whole Studio. Open a ROM with the folder button at the top.', style: TextStyle(color: Colors.white70)),
               onTap: () => go(const StudioScreen()),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.developer_board),
+              title: const Text('Chip programmer'),
+              subtitle: const Text('A toy that no longer starts: its flash chip on six wires to an ESP32, read and written directly.'),
+              onTap: () => go(const ChipProgrammerScreen()),
             ),
           ),
           Card(

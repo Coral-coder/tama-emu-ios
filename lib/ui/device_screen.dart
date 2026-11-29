@@ -14,6 +14,7 @@ import '../services/fast_link.dart';
 import '../services/rom_library.dart';
 import '../services/serial/serial_hub.dart';
 import '../services/serial/usb_transport.dart';
+import 'chip_programmer_screen.dart';
 import 'hardware_screen.dart';
 import 'theme.dart';
 
@@ -269,6 +270,11 @@ class _DeviceScreenState extends State<DeviceScreen> {
       appBar: AppBar(
         title: const Text('My toy'),
         actions: [
+          IconButton(
+            tooltip: 'The toy does not start at all: write its chip directly',
+            icon: const Icon(Icons.developer_board),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ChipProgrammerScreen())),
+          ),
           IconButton(
             tooltip: 'Connections & terminal',
             icon: const Icon(Icons.terminal),
