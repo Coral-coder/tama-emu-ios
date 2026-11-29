@@ -80,8 +80,14 @@ normal:
   ldr r0, original
   bx r0
   .align 2
+@ As Paramix's own start stub starts a program (its menu's DOWNLOAD starts this same flash app
+@ this way, on real toys): the 64 KB into the program RAM, then a reset asked of the core itself.
+@ That reset puts every peripheral back as after power-on, keeps the program RAM and starts what
+@ is in it. Jumping straight into the app instead (as this did before) left the chip as its
+@ loader had it, and the app's serial line stayed dead.
 copy:
   movs r0, #0
+  mov r5, #0x10000
 3:ldr r1, [r4, r0]
   str r1, [r0]
   adds r0, #4
@@ -89,11 +95,18 @@ copy:
   blo 3b
   dsb
   isb
-  movs r0, #0
+  ldr r0, =0xE000ED08        @ VTOR = 0, as after a real reset
+  movs r1, #0
+  str r1, [r0]
+  ldr r0, =0xE000ED0C        @ AIRCR: keep the priority grouping, SYSRESETREQ
   ldr r1, [r0]
-  msr msp, r1
-  ldr r1, [r0, #4]
-  bx r1
+  and r1, r1, #0x700
+  ldr r2, =0x05FA0004
+  orrs r1, r2
+  str r1, [r0]
+  dsb
+4:b 4b
+  .ltorg
   .align 2
 copy_end:
   .ltorg

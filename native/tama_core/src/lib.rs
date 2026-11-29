@@ -74,6 +74,8 @@ pub struct Tama {
     /// The first program as the chip's loader put it into the program RAM: every reset loads it
     /// anew there (a program that was started from it, or over it, is gone after a reset).
     pram_depart: Vec<u8>,
+    /// The reset under way was asked by the program (the program RAM stays as it is).
+    reset_doux: bool,
     /// The dump is of the kind with a second program (whatever board it runs on).
     etage2_type: bool,
     /// The panel lies on its side (the boards with a second program): the screen is given turned.
@@ -115,6 +117,7 @@ pub extern "C" fn tama_new() -> *mut Tama {
         couche: false,
         etage2_type: false,
         pram_depart: Vec::new(),
+        reset_doux: false,
         carte_paradise: false,
         horloge: 0,
         notes: std::collections::VecDeque::new(),
@@ -920,6 +923,26 @@ impl Tama {
         } else {
             self.veille_depuis = None;
         }
+        // A reset asked of the core itself (AIRCR, SYSRESETREQ: `str r1, [r0]` and then a branch to
+        // itself, as Paramix's start stub does): Capybara ignores that register. On the chip this
+        // reset puts every peripheral back as after power-on but leaves the program RAM as it is,
+        // and the core starts what is there: that is how a program copied into it gets started.
+        {
+            let pc = self.m.cpu.regs.pc;
+            let r0 = self.m.cpu.regs.get_reg(0);
+            let r1 = self.m.cpu.regs.get_reg(1);
+            if r0 == 0xE000_ED0C && r1 & 0xFFFF_0004 == 0x05FA_0004 {
+                let m = &mut self.m;
+                if m.bus.read_u16(pc, &mut m.periph, &m.cpu.nvic) == 0xE7FE {
+                    self.redemarrages += 1;
+                    self.m.reset();
+                    self.m.is_running = true;
+                    self.reset_doux = true;
+                    self.recaler();
+                    return;
+                }
+            }
+        }
         // The firmware ends some jobs ("reset all") by spinning until the chip's watchdog restarts
         // it; Capybara has no watchdog. Two seconds in the same few bytes of code is that spin.
         let pc = self.m.cpu.regs.pc;
@@ -964,7 +987,14 @@ impl Tama {
     /// The core was reset (its cycle counter restarted): the deadlines kept in cycles follow.
     fn recaler(&mut self) {
         // the chip's loader runs at every reset and puts the first program back
-        if !self.pram_depart.is_empty() && self.m.bus.pram.data != self.pram_depart {
+        let doux = std::mem::take(&mut self.reset_doux);
+        if doux {
+            let d = &self.m.bus.pram.data;
+            let mot = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+            let (sp, pc) = (mot(0), mot(4) & !1);
+            self.m.cpu.regs.set_reg(13, sp);
+            self.m.cpu.regs.pc = pc;
+        } else if !self.pram_depart.is_empty() && self.m.bus.pram.data != self.pram_depart {
             self.m.bus.pram.data.copy_from_slice(&self.pram_depart);
             let d = &self.pram_depart;
             let mot = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);

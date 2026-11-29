@@ -19,3 +19,17 @@ toy is woken with them). The app puts the hook in when it writes a ROM (Quick sw
 
 Not tried on a real toy. Open there: whether the keys read at all this early (the hook takes
 "nothing reads high" as the normal start, so the worst case is that the key does nothing).
+
+## How the flash app is started (and how it must not be)
+
+The hook copies the 64 KB of the rescue area into the program RAM and then asks the core for a
+reset (AIRCR, SYSRESETREQ), exactly as Paramix's own start stub does for every program it starts
+(third_party/paramix-studio/feld/src/stub/stub.S, `realstart`). On the chip that reset puts all
+peripherals back as after power-on, keeps the program RAM and starts what is in it.
+
+The first version jumped straight into the copied app. On a real toy the flash screen came up
+but the serial line stayed dead: no tool could connect. The emulator did not show it, because
+it did not model the reset (it does now: native/tama_core/src/lib.rs, `reset_doux`).
+
+The same property means a flash app that asks for this reset (its command 16, and the fallback
+after its sleep exit) starts itself again on a real toy rather than the game.
