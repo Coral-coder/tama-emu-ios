@@ -27,7 +27,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.3"
+#define FW_VERSION "2.4"
 
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4)
 // Heltec WiFi LoRa 32 V3 / V4 (ESP32-S3 with a 0.96" screen): toy line on header pins 47 / 48
@@ -571,13 +571,13 @@ void setup() {
   pinMode(LED, OUTPUT);
   Serial.begin(115200);
   loadSettings();
-  Toy.setRxBufferSize(8192);
+  Toy.setRxBufferSize(16384);  // room for the toy line at 2 Mbaud while the screen is drawn
   Toy.begin(S.baud, SERIAL_8N1, PIN_RX, PIN_TX);
   // an idle UART line is high: without this an open or loose RX wire reads as a stream of noise
   gpio_pullup_en((gpio_num_t)PIN_RX);
 
   BLEDevice::init(S.name.c_str());
-  BLEDevice::setMTU(247);
+  BLEDevice::setMTU(517);  // as large as a phone grants: fewer, fuller packets
   srv = BLEDevice::createServer();
   srv->setCallbacks(new ServerEvents());
   BLEService *nus = srv->createService(NUS_SERVICE);

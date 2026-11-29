@@ -31,6 +31,12 @@ const int cmdRestart = 16;
 /// again two seconds later, so the game comes back without "continue" and without a date to set.
 const int cmdBackToGame = 17;
 
+/// The same build: the toy's line changes its speed after the answer. The payload is the divider
+/// of the toy's UART: 26 is 460800 baud (the start), 13 is 923077, 6 is 2000000. After three
+/// frames in a row that do not check out the flash app goes back to 460800 by itself.
+const int cmdSpeed = 18;
+const int speedDivider = 6, speedBaud = 2000000;
+
 // Link values of the Paradise (chunk key, download token and mask), as in Paramix (two mixed tables).
 const List<int> _lvA = [3, 175, 246, 44, 204, 25, 45, 199, 29, 242, 14, 63, 238, 148, 219, 113, 91, 21, 50, 246, 127, 248];
 const List<int> _lvB = [11, 238, 128, 40, 225, 137, 250, 116, 146, 111, 247, 251, 126, 100, 255, 4, 18, 238, 64, 95, 162, 62];
@@ -490,6 +496,17 @@ class Paradise {
     return false;
   }
 
+  /// Asks the flash app to put the toy's line to [speedBaud]. True when it answered; the caller
+  /// then has to switch its own side. False: an older flash app, nothing changed.
+  Future<bool> speedUp() async {
+    try {
+      final r = await link.request(cmdSpeed, 0, le32(speedDivider), 1500);
+      return r.status == 0;
+    } on FlashTimeout {
+      return false;
+    }
+  }
+
   Future<PauFrame> writeState() async {
     for (var t = 0; t < 3; t++) {
       try {
@@ -701,11 +718,15 @@ Future<(Paradise, bool)> connectParadise(FlashLink link, Uint8List flashApp, voi
   final dev = Paradise(link)
     ..readBlock = readBlock
     ..onReadBlock = onReadBlock;
-  try {
-    await dev.hello(2500);
-    return (dev, false);
-  } on FlashTimeout {
-    // not running yet
+  // (three tries: a flash app left at the faster speed by a session that broke off goes back
+  // to this one after three frames it cannot read)
+  for (var t = 0; t < 3; t++) {
+    try {
+      await dev.hello(t == 0 ? 2500 : 1200);
+      return (dev, false);
+    } on FlashTimeout {
+      // not running yet
+    }
   }
   if (!await probe(link)) {
     if (link.rx == 0) {

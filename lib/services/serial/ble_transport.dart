@@ -37,7 +37,7 @@ class BleTransport extends SerialTransport {
     await d.connect(timeout: const Duration(seconds: 12), autoConnect: false);
     var mtu = 23;
     try {
-      mtu = await d.requestMtu(247);
+      mtu = await d.requestMtu(517);
     } catch (_) {
       mtu = d.mtuNow;
     }

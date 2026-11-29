@@ -12,6 +12,7 @@ import '../paramix/flash.dart';
 import '../paramix/save_flow.dart' as sf;
 import '../paramix/saves.dart';
 import '../services/app_state.dart';
+import '../services/fast_link.dart';
 import '../services/native.dart';
 import '../services/rom_library.dart';
 import '../services/save_backups.dart';
@@ -128,10 +129,12 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
     _link?.dispose();
     final link = FlashLink(hub.input, hub.write);
     _link = link;
-    if (hub.transport?.canSetBaud ?? false) await hub.setBaud(paradiseBaud);
+    await FastLink.reset(hub);
     final ble = hub.transport?.kind == 'BLE';
     final (dev, _) = await connectParadise(link, _flashApp!, _prog, readBlock: ble ? 1024 : null);
     _dev = dev;
+    final baud = await FastLink.raise(hub, dev);
+    if (baud != paradiseBaud) _say('The toy\'s line runs at $baud baud.');
     return dev;
   }
 
@@ -224,6 +227,7 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
       }
       // 5: back to the game
       final ok = await dev.restart();
+      await FastLink.reset(app.serial);
       _say(ok ? 'Done: the toy goes back to its game.' : 'Done. Press the toy\'s reset button to start the game.');
       if (ok) {
         _link?.dispose();

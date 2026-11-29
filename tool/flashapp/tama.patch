@@ -1,5 +1,5 @@
---- fw.orig.c	2026-11-28 16:48:43.170185688 +0000
-+++ fw.c	2026-11-28 16:48:43.186831962 +0000
+--- fw.orig.c	2026-11-29 00:36:10.703030297 +0000
++++ fw.c	2026-11-29 00:36:10.793266203 +0000
 @@ -117,9 +117,11 @@
  
  /* ============================ UART input/output ============================ */
@@ -30,7 +30,7 @@
    for(int r=0;r<16;r++) for(int c=0;c<SCR_W;c++) fb[(STATUS_Y+r)*SCR_W+c]=status[r*SCR_W+c];
    u32 fillx = BAR_X0 + ((BAR_X1-BAR_X0)*num)/(den?den:1);
    for(u32 y=BAR_Y0;y<BAR_Y1;y++) for(u32 x=BAR_X0;x<fillx;x++) fb[y*SCR_W+x]=ACC565;
-@@ -427,6 +429,62 @@
+@@ -427,6 +429,70 @@
  }
  #endif
  
@@ -39,7 +39,15 @@
 + * own firmware, so the reset button (under the case) is not needed. Not while a write is under
 + * way, and only once the key has been seen released: a line that reads low for another reason
 + * can then never trigger it. */
-+static u8* const g_key=(u8*)0x1801A808u;   /* [0] seen released, [1] a write is under way */
++static u8* const g_key=(u8*)0x1801A808u;   /* [0] seen released, [1] a write is under way,
++                                              [2] the line runs faster than 460800, [3] frames in a row that did not check out */
++/* The line's speed: the UART's divider (26 is 460800 baud, 6 is 2 Mbaud), once what is being
++ * sent has left. */
++static void uart_div(u32 d){
++  while(!(U_LSR & 0x40u)){}
++  U_LCR=0x83; U_DATA=d; U_LCR=0x03;
++  g_key[2]=(u8)(d!=0x1Au); g_key[3]=0;
++}
 +static void restart_now(void){
 +  *(volatile u32*)0xE000ED0Cu=0x05FA0004u; /* AIRCR: SYSRESETREQ */
 +  MS(200);
@@ -93,7 +101,15 @@
  /* ============================ PAU1 ============================ */
  static u32 rd32(const u8* p){ return p[0]|(p[1]<<8)|(p[2]<<16)|((u32)p[3]<<24); }
  static void wr32(u8* p, u32 v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
-@@ -559,6 +617,7 @@
+@@ -456,6 +522,7 @@
+   u16 plen=f[20]|(f[21]<<8);
+   if(flen < 28u+plen) return;
+   if( (crc32_buf(0xFFFFFFFFu,f,28+plen-4)^0xFFFFFFFFu) != rd32(f+28+plen-4) ) return;
++  g_key[3]=0;
+   u8 type=f[6];
+   u32 seq=rd32(f+12), off=rd32(f+16);
+   const u8* pl=f+24;
+@@ -559,6 +626,7 @@
      u8* p=reply_head(8,seq,off,0,4); wr32(p,0); send_frame(28+4); return;
    }
    if(type==9){ /* WRITE_BEGIN -> startSector 0 */
@@ -101,7 +117,7 @@
  #if ANZEIGE && HALTBILD
      /* Switch to "writing" right away, otherwise the "done" from the dump stays
         on screen until the first sector on a 1 MB boundary. */
-@@ -598,6 +657,7 @@
+@@ -598,6 +666,7 @@
      send_frame(28+8); return;
    }
    if(type==12){ /* WRITE_FINISH */
@@ -109,7 +125,7 @@
  #if ANZEIGE && HALTBILD
      draw_live(st_fertig, 1, 1);
  #endif
-@@ -613,7 +673,26 @@
+@@ -613,7 +682,33 @@
      u8* p=reply_head(15,seq,off,ok?0:1,4); wr32(p, REG(0x45000304u));
      send_frame(28+4); return;
    }
@@ -131,16 +147,32 @@
 +#endif
 +    sleep_out();
 +  }
++  if(type==18){ /* SPEED (Tama app): the line's divider after the answer; 3 to 26 */
++    u32 d = plen>=4 ? rd32(pl) : 0;
++    u32 ok = d>=3u && d<=26u;
++    u8* p=reply_head(18,seq,off,ok?0:1,0); send_frame(28+0);
++    if(ok){ MS(30); uart_div(d); }
++    return;
++  }
    if(type==3){ /* CANCEL */
 +    g_key[1]=0;
      u8* p=reply_head(3,seq,off,0,0); send_frame(28+0); return;
    }
  }
-@@ -724,6 +803,7 @@
+@@ -622,7 +717,7 @@
+   u32 w=0;
+   for(;;){
+     int b=getb();
+-    if(b==0){ if(w>0){ u32 dl=cobs_decode(rxac,w,frm); handle(frm,dl); } w=0; }
++    if(b==0){ if(w>0){ if(g_key[2] && ++g_key[3]>3){ uart_div(0x1Au); } else { u32 dl=cobs_decode(rxac,w,frm); handle(frm,dl); } } w=0; }
+     else { if(w<8000u) rxac[w++]=(u8)b; else w=0; }   /* RXACC 8 KB */
+   }
+ }
+@@ -724,6 +819,7 @@
    flashctl_init();
    pin_mux();
    uart_init();
-+  g_key[0]=0; g_key[1]=0;
++  g_key[0]=0; g_key[1]=0; g_key[2]=0; g_key[3]=0;
  #if ANZEIGE
    display_power();
    display_init();

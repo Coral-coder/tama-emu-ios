@@ -10,6 +10,7 @@ import '../paramix/edition.dart';
 import '../paramix/flash.dart';
 import '../paramix/save_flow.dart' as sf;
 import '../services/app_state.dart';
+import '../services/fast_link.dart';
 import '../services/rom_library.dart';
 import '../services/serial/serial_hub.dart';
 import '../services/serial/usb_transport.dart';
@@ -152,12 +153,14 @@ class _DeviceScreenState extends State<DeviceScreen> {
         _link?.dispose();
         final link = FlashLink(hub.input, hub.write);
         _link = link;
-        if (hub.transport?.canSetBaud ?? false) await hub.setBaud(paradiseBaud);
+        await FastLink.reset(hub);
         // a Bluetooth bridge: short reads (long answers lose bytes on the way to the phone)
         final ble = hub.transport?.kind == 'BLE';
         final (dev, loaded) = await connectParadise(link, _flashApp!, _prog,
             readBlock: ble ? 1024 : null, onReadBlock: (n) => _say('Slow link: reading $n bytes at a time'));
         _dev = dev;
+        final baud = await FastLink.raise(hub, dev);
+        if (baud != paradiseBaud) _say('The toy\'s line runs at $baud baud');
         final i = dev.info!;
         _say('✓ Paradise ${i.name}${loaded ? ' (flash app loaded)' : ''} · flash ${(i.capacity >> 20)} MB, JEDEC ${i.jedec.toRadixString(16)}');
       });
@@ -242,6 +245,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
   /// The toy leaves the flash screen and starts its game (no reset button).
   Future<void> _leave(Paradise dev) async {
     final ok = await dev.restart();
+    await FastLink.reset(hub);
     _say(ok ? '✓ The toy restarts into its game' : 'The toy did not restart by itself: press its reset button');
     if (ok && mounted) setState(() => _dev = null);
   }
