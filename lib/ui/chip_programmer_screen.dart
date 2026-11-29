@@ -248,7 +248,7 @@ class _ChipProgrammerState extends State<ChipProgrammerScreen> {
           child: ListTile(
             leading: Icon(t != null ? Icons.usb : Icons.usb_off, color: t != null ? Colors.greenAccent : Colors.white38),
             title: Text(t == null ? 'ESP32 not connected' : 'ESP32: ${t.label}'),
-            subtitle: Text(t == null ? 'Its USB port into the phone, or tap for Wi-Fi (the bridge\'s address, port 2324).' : 'Bridge firmware 2.5 or later is needed.'),
+            subtitle: Text(t == null ? 'Its USB port into the phone, or tap for Wi-Fi (the bridge\'s address, port 2324).' : 'The firmware with the chip programmer is needed (the chip programmer page of the web flasher installs it).'),
             onTap: t == null ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HardwareScreen())) : null,
             trailing: t != null && !_busy ? IconButton(icon: const Icon(Icons.close), onPressed: app.serial.disconnect) : null,
           ),

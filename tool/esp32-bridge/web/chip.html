@@ -37,8 +37,8 @@
 
   <div class="card">
     <h2>1 · Put the firmware on the ESP32</h2>
-    <p>Plug the board in with a USB data cable. Version 2.5 or later holds the chip programmer. If the board is not found, hold its BOOT button while plugging it in.</p>
-    <esp-web-install-button manifest="manifest.json"><button slot="activate">Install firmware</button></esp-web-install-button>
+    <p>Plug the board in with a USB data cable. This is the bridge firmware with the chip programmer added; the ordinary bridge (on the other page) is without it. If the board is not found, hold its BOOT button while plugging it in.</p>
+    <esp-web-install-button manifest="manifest-chip.json"><button slot="activate">Install firmware</button></esp-web-install-button>
   </div>
 
   <div class="card">
@@ -129,7 +129,7 @@ async function ask(cmd, addr, payload, ms = 4000) {
       }
     }
     const left = end - Date.now();
-    if (left <= 0) { const got = text(rx).trim(); throw new Error('The programmer does not answer. Is the board on firmware 2.5 or later, and is this its port?' + (got ? ' It sent: ' + got.slice(-200) : ' Nothing at all came back.')); }
+    if (left <= 0) { const got = text(rx).trim(); throw new Error('The programmer does not answer. Is the firmware of step 1 on the board (the one with the chip programmer), and is this its port?' + (got ? ' It sent: ' + got.slice(-200) : ' Nothing at all came back.')); }
     await new Promise(r => { wake = r; setTimeout(r, left); });
   }
 }
@@ -218,12 +218,12 @@ $('connect').onclick = async () => {
     const t0 = Date.now(); let hello = null;
     while (Date.now() - t0 < 8000 && !hello) {
       await new Promise(r => setTimeout(r, 150));
-      const m = /Tama Bridge ([0-9.]+) on [^\n]*/.exec(text(rx));
+      const m = /Tama Bridge ([0-9.]+)[^\n]*/.exec(text(rx));
       if (m) hello = m;
     }
     if (hello) {
       say('The board says: ' + hello[0].trim());
-      if (parseFloat(hello[1]) < 2.5) { say('That firmware is older than 2.5: install it with the button in step 1 first.', 'bad'); }
+      if (!/chip programmer/.test(hello[0])) { say('That is the bridge without the chip programmer: install the firmware of step 1 first.', 'bad'); }
       await new Promise(r => setTimeout(r, 300));
     } else {
       const got = text(rx).trim();

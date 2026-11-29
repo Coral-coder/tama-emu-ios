@@ -23,13 +23,22 @@
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 
+// The chip programmer (chipprog.h) is only in the builds made with -DCHIP_PROG: the bridge itself
+// is without it.
+#ifdef CHIP_PROG
 #include "chipprog.h"
+#endif
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4) || defined(BOARD_TLORA_V161)
 #include <SSD1306Wire.h>
 #include <Wire.h>
 #endif
 
 #define FW_VERSION "2.6"
+#ifdef CHIP_PROG
+#define CHIP_NOTE " with the chip programmer"
+#else
+#define CHIP_NOTE ""
+#endif
 
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4)
 // Heltec WiFi LoRa 32 V3 / V4 (ESP32-S3 with a 0.96" screen): toy line on header pins 47 / 48
@@ -286,6 +295,7 @@ void scanPeers() {
 // ---- Wi-Fi --------------------------------------------------------------------------------------
 WiFiServer server(23);
 
+#ifdef CHIP_PROG
 // The chip programmer (chipprog.h): on the USB serial port, and on TCP port 2324.
 ChipProg chip;
 WiFiServer chipServer(2324);
@@ -294,6 +304,7 @@ void chipToUsb(const uint8_t *d, size_t n) { Serial.write(d, n); }
 void chipToTcp(const uint8_t *d, size_t n) {
   if (chipClient && chipClient.connected()) chipClient.write(d, n);
 }
+#endif
 WiFiClient client;
 
 void startWifi() {
@@ -311,7 +322,9 @@ void startWifi() {
     WiFi.softAP("Tama-Bridge", S.apPass.length() >= 8 ? S.apPass.c_str() : "tamagotchi");
   }
   server.begin();
+#ifdef CHIP_PROG
   chipServer.begin();
+#endif
   server.setNoDelay(true);
   MDNS.begin("tama-bridge");
   MDNS.addService("tama", "tcp", 23);
@@ -621,7 +634,7 @@ void setup() {
 #ifdef HAS_SCREEN
   screenStart();
 #endif
-  Serial.printf("Tama Bridge %s on %s: \"%s\", toy line %u baud (RX %d, TX %d)\n", FW_VERSION, CHIP, S.name.c_str(), S.baud, PIN_RX, PIN_TX);
+  Serial.printf("Tama Bridge %s" CHIP_NOTE " on %s: \"%s\", toy line %u baud (RX %d, TX %d)\n", FW_VERSION, CHIP, S.name.c_str(), S.baud, PIN_RX, PIN_TX);
   Serial.printf("free memory %u bytes, largest piece %u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
 }
 
@@ -641,6 +654,7 @@ void loop() {
     delay(5);
     return;
   }
+#ifdef CHIP_PROG
   // the chip programmer's two doors
   {
     uint8_t cb[512];
@@ -659,6 +673,7 @@ void loop() {
       if (k > 0) chip.feed(cb, k, chipToTcp);
     }
   }
+#endif
   peerTry();
   if (server.hasClient()) {
     if (client) client.stop();

@@ -70,7 +70,7 @@ class ChipProgrammer {
         }
       }
       final left = end.difference(DateTime.now()).inMilliseconds;
-      if (left <= 0) throw 'The programmer does not answer. Is the board on firmware 2.5 or later, and is this its USB port?';
+      if (left <= 0) throw 'The programmer does not answer. Is the firmware with the chip programmer on the board, and is this its USB port?';
       final c = _more = Completer<void>();
       await c.future.timeout(Duration(milliseconds: left), onTimeout: () {});
     }

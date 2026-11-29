@@ -28,6 +28,18 @@ jobs:
             fqbn: esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=min_spiffs
           - chip: esp32c6
             fqbn: esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=min_spiffs
+          - chip: chipprog-esp32
+            fqbn: esp32:esp32:esp32:PartitionScheme=min_spiffs
+            flags: -DCHIP_PROG
+          - chip: chipprog-esp32c3
+            fqbn: esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs
+            flags: -DCHIP_PROG
+          - chip: chipprog-esp32s3
+            fqbn: esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=min_spiffs
+            flags: -DCHIP_PROG
+          - chip: chipprog-esp32c6
+            fqbn: esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=min_spiffs
+            flags: -DCHIP_PROG
           - chip: heltec-v3
             fqbn: esp32:esp32:esp32s3:PartitionScheme=min_spiffs
             flags: -DBOARD_HELTEC_V3
@@ -78,7 +90,7 @@ jobs:
           unzip -q esptool.zip -d esptool-x
           exe=$(find esptool-x -iname esptool.exe | head -1)
           cp -r "$(dirname "$exe")"/. pkg/esptool/
-          cp fw/*.bin pkg/ && rm -f pkg/*-ota.bin
+          cp fw/*.bin pkg/ && rm -f pkg/*-ota.bin pkg/*chipprog*
           cp tool/esp32-bridge/windows/flash.bat tool/esp32-bridge/windows/flash.ps1 pkg/
           cp tool/esp32-bridge/README.md pkg/README.md
           (cd pkg && zip -qr ../Tama-Bridge-Windows-flasher.zip .)
@@ -130,6 +142,9 @@ jobs:
           json.dump(m("Tama Bridge", [("ESP32", "tama-bridge-esp32.bin"), ("ESP32-C3", "tama-bridge-esp32c3.bin"),
                                       ("ESP32-S3", "tama-bridge-esp32s3.bin"), ("ESP32-C6", "tama-bridge-esp32c6.bin")]),
                     open("site/manifest.json", "w"), indent=1)
+          json.dump(m("Tama chip programmer", [("ESP32", "tama-bridge-chipprog-esp32.bin"), ("ESP32-C3", "tama-bridge-chipprog-esp32c3.bin"),
+                                               ("ESP32-S3", "tama-bridge-chipprog-esp32s3.bin"), ("ESP32-C6", "tama-bridge-chipprog-esp32c6.bin")]),
+                    open("site/manifest-chip.json", "w"), indent=1)
           json.dump(m("Tama Bridge (Heltec V3)", [("ESP32-S3", "tama-bridge-heltec-v3.bin")]), open("site/manifest-heltec-v3.json", "w"), indent=1)
           json.dump(m("Tama Bridge (Heltec V4)", [("ESP32-S3", "tama-bridge-heltec-v4.bin")]), open("site/manifest-heltec-v4.json", "w"), indent=1)
           json.dump(m("Tama Bridge (T-LoRa V1.6.1)", [("ESP32", "tama-bridge-tlora-v161.bin")]), open("site/manifest-tlora-v161.json", "w"), indent=1)
