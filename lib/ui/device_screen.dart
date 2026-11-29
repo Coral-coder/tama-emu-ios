@@ -208,17 +208,21 @@ class _DeviceScreenState extends State<DeviceScreen> {
     // the save only stays when the new ROM is the same game family as the toy's
     final devEd = _dev!.info!.edition;
     final keep = _keepSaves && ed != null && (devEd == ed.id || (familyOf(devEd) != null && familyOf(devEd) == familyOf(ed.id)));
-    // a ROM this app cannot name may not start on this toy: the rescue start keeps the way back
-    final rescue = _rescue || ed == null;
+    // a ROM that is not a Paradise edition (another board's firmware, My Lab) starts on this toy
+    // with a dark screen, and nothing brings the flash screen back then: not written
+    if (ed == null) {
+      _say('✗ $name is not a ROM for the Paradise toy (it is made for another board). Not written: the toy would stay dark, with no way back short of a chip programmer.');
+      return;
+    }
+    final rescue = _rescue;
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Write to the device?'),
         content: Text(
-          '$name${ed != null ? ' (${ed.name})' : ''} → Paradise ${_dev!.info!.name}\n\n'
+          '$name (${ed.name}) → Paradise ${_dev!.info!.name}\n\n'
           '${_onlyChanged ? 'Only the sectors that differ are written.' : 'The whole flash is written.'} '
           '${keep ? 'The device keeps its save.' : _keepSaves ? 'This is another game: the save on the device is replaced by the ROM\'s.' : 'The save on the device is replaced.'}\n\n'
-          '${ed == null ? 'This is not a Paradise edition the app knows. It may not start on this toy; the rescue start is put in place so the toy can still be written again.\n\n' : ''}'
           'Keep the device switched on and the cable in until it is done. Read a backup first if you have none.',
         ),
         actions: [

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../emu/rom_info.dart';
 import '../paradise/paradise_core.dart';
 import '../paramix/bytes.dart';
+import '../paramix/edition.dart' show edition;
 import '../paramix/emergency.dart';
 import '../paramix/flash.dart';
 import '../paramix/save_flow.dart' as sf;
@@ -231,8 +232,14 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
       if (cur?.id == next.id) {
         _say('The toy already holds ${next.name}.');
       } else {
-        // 3: the next ROM
-        final img = await _withKeys(next, await lib.bytes(next));
+        // 3: the next ROM. Only a ROM made for this toy: another board's firmware (My Lab) starts
+        // on it with a dark screen and no way back short of a chip programmer
+        final plain = await lib.bytes(next);
+        if (edition(plain) == null) {
+          _say('${next.name} is not a ROM for the Paradise toy (it is made for another board). It is not written: the toy would stay dark.');
+          return;
+        }
+        final img = await _withKeys(next, plain);
         dev.cancelRequested = false;
         final r = await dev.write(img, onlyChanged: true, keepSaves: false, rescueApp: _flashApp, progress: _prog);
         _say('${next.name} written (${r.written} sectors).');
