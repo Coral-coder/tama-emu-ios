@@ -16,6 +16,7 @@ import '../services/fast_link.dart';
 import '../services/native.dart';
 import '../services/rom_library.dart';
 import '../services/save_backups.dart';
+import '../services/serial/usb_transport.dart';
 import 'hardware_screen.dart';
 
 /// Another game onto the toy in one go: the app sees which ROM the toy holds, keeps its save
@@ -54,10 +55,47 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
     _emergency = app.prefs.getBool('qs_emergency2') ?? false;
     app.serial.addListener(_changed);
     _loadKept();
+    _refreshUsb();
+    _usbPoll = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!app.serial.connected && !_busy) _refreshUsb();
+    });
+  }
+
+  // a USB adapter plugged into the phone: found and opened from here (Android asks for the
+  // permission when it is opened)
+  List<UsbAdapter> _usb = [];
+  Timer? _usbPoll;
+  String? _usbNote;
+
+  Future<void> _refreshUsb() async {
+    if (!UsbTransport.supported) return;
+    try {
+      final l = await UsbTransport.list();
+      if (mounted) setState(() => _usb = l);
+      if (l.length == 1 && !app.serial.connected && !_opening) await _openUsb(l.first);
+    } catch (e) {
+      if (mounted) setState(() => _usbNote = 'USB: $e');
+    }
+  }
+
+  bool _opening = false;
+  Future<void> _openUsb(UsbAdapter a) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await app.serial.attach(await UsbTransport.open(a, paradiseBaud));
+      app.serial.baud = paradiseBaud;
+      if (mounted) setState(() => _usbNote = null);
+    } catch (e) {
+      if (mounted) setState(() => _usbNote = 'USB adapter ${a.name}: $e');
+    } finally {
+      _opening = false;
+    }
   }
 
   @override
   void dispose() {
+    _usbPoll?.cancel();
     app.serial.removeListener(_changed);
     _link?.dispose();
     super.dispose();
@@ -267,11 +305,24 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
             leading: Icon(t != null ? Icons.usb : Icons.usb_off, color: t != null ? Colors.greenAccent : Colors.white38),
             title: Text(t == null ? 'No dongle connected' : 'Dongle: ${t.label}'),
             subtitle: Text(t == null
-                ? 'Tap to connect it.'
+                ? (UsbTransport.supported && _usb.isEmpty ? 'No USB adapter seen on this phone. Plug it in (OTG), or tap for Bluetooth and Wi-Fi.' : 'Tap to connect it.')
                 : 'Put the toy on its download screen (or leave it on the flash screen if it is there), then tap a game.'),
             onTap: t == null ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HardwareScreen())) : null,
           ),
         ),
+        if (t == null)
+          for (final a in _usb)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.cable),
+                title: Text('USB: ${a.name}'),
+                subtitle: const Text('Tap to open it (Android asks for the permission once).'),
+                trailing: const Icon(Icons.link),
+                onTap: () => _openUsb(a),
+              ),
+            ),
+        if (t == null && _usbNote != null)
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Text(_usbNote!, style: const TextStyle(color: Colors.orangeAccent))),
         if (_busy || _log.isNotEmpty)
           Card(
             child: Padding(
