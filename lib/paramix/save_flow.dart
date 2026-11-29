@@ -220,6 +220,17 @@ Future<List<int>> usedSectors(SaveDevice d, int from, int to, [Progress? progres
 /// flash.js changed (615): sectors where the device differs from img, in [from, to).
 Future<Set<int>> changed(SaveDevice d, Uint8List img, [Progress? progress, Cancel? cancel, int from = 0, int to = flashSize]) async {
   final out = <int>{};
+  // the app's own flash app answers for all sectors of the range at once
+  if (d is ParadiseSaveDevice && from % sector == 0 && to % sector == 0 && (to - from) ~/ sector <= 512) {
+    final n = (to - from) ~/ sector, sums = await d.dev.sectorSums(from, n);
+    if (sums != null) {
+      for (var i = 0; i < n; i++) {
+        if (sums[i] != crc32(img, from + i * sector, sector)) out.add(from + i * sector);
+      }
+      progress?.call('compare', to - from, to - from);
+      return out;
+    }
+  }
   for (var off = from; off < to; off += block64) {
     if (cancel != null && cancel()) throw FlashError('cancelled', 'cancelled');
     if (await d.crc(off, block64) != crc32(img, off, block64)) {

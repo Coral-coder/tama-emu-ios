@@ -1,5 +1,5 @@
---- fw.orig.c	2026-11-29 00:36:10.703030297 +0000
-+++ fw.c	2026-11-29 00:36:10.793266203 +0000
+--- fw.orig.c	2026-11-29 01:08:51.484661334 +0000
++++ fw.c	2026-11-29 01:08:51.553652460 +0000
 @@ -117,9 +117,11 @@
  
  /* ============================ UART input/output ============================ */
@@ -12,7 +12,26 @@
      if((++g & 0x3FFFFu)==0){ REG(0x4000800Cu)=0x5AFA55AAu; REG(0x4000900Cu)=0x5AFA55AAu; } /* feed the watchdog */
    }
    return (int)(U_DATA & 0xFF);
-@@ -390,7 +392,7 @@
+@@ -209,9 +211,16 @@
+ }
+ 
+ /* ============================ CRC32 (bitwise) ============================ */
++/* Tama app: the sums by a table (1 KB in the work RAM, made at the start): a byte takes a few
++ * instructions instead of eight rounds, which is what comparing 16 MB with a ROM waits for. */
++static u32* const crc_tab=(u32*)0x1801B000u;
++static void crc_init(void){
++  for(u32 i=0;i<256u;i++){ u32 c=i;
++    for(int k=0;k<8;k++) c = (c&1u) ? (0xEDB88320u ^ (c>>1)) : (c>>1);
++    crc_tab[i]=c; }
++}
+ static u32 crc32_buf(u32 crc, const u8* p, u32 n){
+-  for(u32 i=0;i<n;i++){ crc ^= p[i];
+-    for(int k=0;k<8;k++) crc = (crc&1u) ? (0xEDB88320u ^ (crc>>1)) : (crc>>1); }
++  for(u32 i=0;i<n;i++) crc = crc_tab[(crc ^ p[i]) & 0xFFu] ^ (crc>>8);
+   return crc;
+ }
+ static u32 crc32_flash(u32 foff, u32 len){
+@@ -390,7 +399,7 @@
  }
  static void draw(const u16* status, u32 num, u32 den){
  #if ANZEIGE
@@ -21,7 +40,7 @@
    for(int r=0;r<16;r++) for(int c=0;c<SCR_W;c++) fb[(STATUS_Y+r)*SCR_W+c]=status[r*SCR_W+c];
    u32 fillx = BAR_X0 + ((BAR_X1-BAR_X0)*num)/(den?den:1);
    for(u32 y=BAR_Y0;y<BAR_Y1;y++) for(u32 x=BAR_X0;x<fillx;x++) fb[y*SCR_W+x]=ACC565;
-@@ -419,7 +421,7 @@
+@@ -419,7 +428,7 @@
  }
  /* Redraw the status line and bar and push only that strip. */
  static void draw_live(const u16* status, u32 num, u32 den){
@@ -30,7 +49,7 @@
    for(int r=0;r<16;r++) for(int c=0;c<SCR_W;c++) fb[(STATUS_Y+r)*SCR_W+c]=status[r*SCR_W+c];
    u32 fillx = BAR_X0 + ((BAR_X1-BAR_X0)*num)/(den?den:1);
    for(u32 y=BAR_Y0;y<BAR_Y1;y++) for(u32 x=BAR_X0;x<fillx;x++) fb[y*SCR_W+x]=ACC565;
-@@ -427,6 +429,70 @@
+@@ -427,6 +436,70 @@
  }
  #endif
  
@@ -101,7 +120,7 @@
  /* ============================ PAU1 ============================ */
  static u32 rd32(const u8* p){ return p[0]|(p[1]<<8)|(p[2]<<16)|((u32)p[3]<<24); }
  static void wr32(u8* p, u32 v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
-@@ -456,6 +522,7 @@
+@@ -456,6 +529,7 @@
    u16 plen=f[20]|(f[21]<<8);
    if(flen < 28u+plen) return;
    if( (crc32_buf(0xFFFFFFFFu,f,28+plen-4)^0xFFFFFFFFu) != rd32(f+28+plen-4) ) return;
@@ -109,7 +128,7 @@
    u8 type=f[6];
    u32 seq=rd32(f+12), off=rd32(f+16);
    const u8* pl=f+24;
-@@ -559,6 +626,7 @@
+@@ -559,6 +633,7 @@
      u8* p=reply_head(8,seq,off,0,4); wr32(p,0); send_frame(28+4); return;
    }
    if(type==9){ /* WRITE_BEGIN -> startSector 0 */
@@ -117,7 +136,7 @@
  #if ANZEIGE && HALTBILD
      /* Switch to "writing" right away, otherwise the "done" from the dump stays
         on screen until the first sector on a 1 MB boundary. */
-@@ -598,6 +666,7 @@
+@@ -598,6 +673,7 @@
      send_frame(28+8); return;
    }
    if(type==12){ /* WRITE_FINISH */
@@ -125,7 +144,7 @@
  #if ANZEIGE && HALTBILD
      draw_live(st_fertig, 1, 1);
  #endif
-@@ -613,7 +682,33 @@
+@@ -613,7 +689,48 @@
      u8* p=reply_head(15,seq,off,ok?0:1,4); wr32(p, REG(0x45000304u));
      send_frame(28+4); return;
    }
@@ -154,12 +173,27 @@
 +    if(ok){ MS(30); uart_div(d); }
 +    return;
 +  }
++  if(type==19){ /* SECTOR SUMS (Tama app): the CRC-32 of each of `count` 4 KB sectors from off, 4 bytes
++                  each: one question for a megabyte instead of one a sector */
++    u32 n = plen>=4 ? rd32(pl) : 0;
++    if(n>512u) n=512u;
++    if(off + n*0x1000u > FLASH_SIZE) n=0;
++#if ANZEIGE
++    arm_for_dump();
++#if HALTBILD
++    draw_live(st_lesen, off, FLASH_SIZE);
++#endif
++#endif
++    u8* p=reply_head(19,seq,off,0,(u16)(4u*n));
++    for(u32 i=0;i<n;i++) wr32(p+4u*i, crc32_flash(off+i*0x1000u, 0x1000u));
++    send_frame(28+4u*n); return;
++  }
    if(type==3){ /* CANCEL */
 +    g_key[1]=0;
      u8* p=reply_head(3,seq,off,0,0); send_frame(28+0); return;
    }
  }
-@@ -622,7 +717,7 @@
+@@ -622,7 +739,7 @@
    u32 w=0;
    for(;;){
      int b=getb();
@@ -168,7 +202,14 @@
      else { if(w<8000u) rxac[w++]=(u8)b; else w=0; }   /* RXACC 8 KB */
    }
  }
-@@ -724,6 +819,7 @@
+@@ -718,12 +835,14 @@
+ 
+ void Reset_Handler(void){
+   wdt_off();
++  crc_init();
+   mailbox_clear();
+   clock_init();
+   periph_enable();
    flashctl_init();
    pin_mux();
    uart_init();

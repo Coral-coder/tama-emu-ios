@@ -11,6 +11,8 @@ with `tama.patch` and a screen of its own (`make_assets.py`, `screen.png`):
 - command 18 changes the speed of the toy's line after its answer (the app asks for 2 Mbaud
   when the adapter can follow); after three frames in a row that do not check out the flash app
   goes back to 460800 by itself;
+- command 19 answers with the sums of up to 512 sectors at once, and all sums are worked out
+  by a table: comparing the toy with a ROM is 16 questions instead of some 4000;
 - A or the dial's button held for about two seconds does the same on the toy, without the
   reset button under the case (not while a write is under way, and only once the key has been
   seen released);

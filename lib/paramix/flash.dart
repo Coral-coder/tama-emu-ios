@@ -37,6 +37,9 @@ const int cmdBackToGame = 17;
 const int cmdSpeed = 18;
 const int speedDivider = 6, speedBaud = 2000000;
 
+/// The same build: the CRC-32 of each of `count` sectors from the offset, in one answer.
+const int cmdSectorSums = 19;
+
 // Link values of the Paradise (chunk key, download token and mask), as in Paramix (two mixed tables).
 const List<int> _lvA = [3, 175, 246, 44, 204, 25, 45, 199, 29, 242, 14, 63, 238, 148, 219, 113, 91, 21, 50, 246, 127, 248];
 const List<int> _lvB = [11, 238, 128, 40, 225, 137, 250, 116, 146, 111, 247, 251, 126, 100, 255, 4, 18, 238, 64, 95, 162, 62];
@@ -563,9 +566,43 @@ class Paradise {
     return img;
   }
 
+  bool _noSums = false;
+
+  /// The sums of [count] sectors from [off] in one question; null with a flash app that does
+  /// not know it (then the sums are asked for one by one, as Paramix Studio does).
+  Future<List<int>?> sectorSums(int off, int count) async {
+    if (_noSums) return null;
+    try {
+      final r = await link.request(cmdSectorSums, off, le32(count), 30000);
+      if (r.status == 0 && r.payload.length == 4 * count) return [for (var i = 0; i < count; i++) u32(r.payload, 4 * i)];
+    } on FlashTimeout {
+      // an older flash app
+    }
+    _noSums = true;
+    return null;
+  }
+
   /// Sectors where the device differs from img.
   Future<Set<int>> changed(Uint8List img, Progress? progress, [int from = 0, int to = flashSize]) async {
     final out = <int>{};
+    // a megabyte a question, where the flash app can
+    const step = 0x100000;
+    if (from % sector == 0 && to % sector == 0) {
+      var off = from;
+      while (off < to) {
+        _checkCancel();
+        final n = (to - off < step ? to - off : step) ~/ sector;
+        final sums = await sectorSums(off, n);
+        if (sums == null) break;
+        for (var i = 0; i < n; i++) {
+          if (sums[i] != crc32(img, off + i * sector, sector)) out.add(off + i * sector);
+        }
+        off += n * sector;
+        progress?.call('compare', off - from, to - from);
+      }
+      if (off >= to) return out;
+      out.clear();
+    }
     for (var off = from; off < to; off += block64) {
       _checkCancel();
       if (await crc(off, block64) != crc32(img, off, block64)) {
