@@ -260,11 +260,9 @@ $('write').onclick = () => task(async () => {
   const img = new Uint8Array(await file.arrayBuffer());
   if (img.length != 0x1000000) throw new Error(file.name + ' is not 16 MB: not a whole image of the toy\'s chip. Not written.');
   let ed = editionOf(img);
-  const MARK = 'TAMA: MY LAB FOR THE PARADISE BOARD';
-  if (!ed && String.fromCharCode(...img.subarray(0x195110, 0x195110 + MARK.length)) == MARK) {
-    if (!confirm('This is My Lab made over for the Paradise toy. It has never run on a real toy: the screen may stay dark. The way back is this programmer and your original ROM. Go on?')) return;
-    ed = 'My Lab for the Paradise, a try-out';
-  }
+  const tagAt = (o, n) => String.fromCharCode(...img.subarray(o, o + n));
+  if (!ed && tagAt(0x195110, 35) == 'TAMA: MY LAB FOR THE PARADISE BOARD') throw new Error(file.name + ' is the Tama app\'s own try at My Lab for the toy. It never ran on a real toy: not written. Use a My Lab port exported from ParaLab.');
+  if (!ed && ['PLMLABP1', 'PXMLABP1'].includes(tagAt(0x19D100, 8)) && tagAt(0xFFE000, 8) == 'SONIXDEV') ed = 'My Lab for the Paradise, by ParaLab';
   if (!ed) throw new Error(file.name + ' is not a ROM for the Paradise toy (My Lab and other toys\' ROMs leave it dark). Not written.');
   if (!await identify()) return;
   if (!confirm(file.name + ' (' + ed + ') replaces everything on the toy\'s chip, the save too. Write it?')) return;

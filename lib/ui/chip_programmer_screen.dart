@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../emu/rom_info.dart';
 import '../paramix/edition.dart' show edition;
+import '../paramix/emergency.dart' show paraLabPort;
 import '../paramix/flash.dart' show paradiseBaud;
 import '../services/app_state.dart';
 import '../services/chip_programmer.dart';
@@ -185,7 +186,7 @@ class _ChipProgrammerState extends State<ChipProgrammerScreen> {
     );
     if (pick == null || !mounted) return;
     final img = await lib.bytes(pick);
-    if (edition(img) == null) {
+    if (edition(img) == null && !paraLabPort(img)) {
       _say('${pick.name} is not a ROM for the Paradise toy: not written.');
       return;
     }

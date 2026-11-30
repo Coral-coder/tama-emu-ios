@@ -48,6 +48,15 @@ bool madeForTheToy(Uint8List rom) {
   return rom.length > 0x195200 && String.fromCharCodes(rom, 0x195110, 0x195110 + mark.length) == mark;
 }
 
+/// My Lab made over for the Paradise toy by ParaLab (x43x61x69.github.io/ParaLab, "Experimental,
+/// Porting"): that port has run on real toys. It brings its own start, menu, flash tool and way
+/// back (hold C and press reset), so it is written exactly as it is: no hook, no other rescue.
+bool paraLabPort(Uint8List rom) {
+  if (rom.length != 0x1000000 || String.fromCharCodes(rom, 0, 8) != 'SONIXDEV') return false;
+  final tag = String.fromCharCodes(rom, 0x19D100, 0x19D108);
+  return (tag == 'PLMLABP1' || tag == 'PXMLABP1') && String.fromCharCodes(rom, 0xFFE000, 0xFFE008) == 'SONIXDEV';
+}
+
 /// Whether [rom] already has the hook (its first program is in clear and starts behind itself).
 bool hasEmergency(Uint8List rom, Uint8List hook) {
   if (rom.length < _code + _size || u32(rom, 8) & 1 != 0) return false;

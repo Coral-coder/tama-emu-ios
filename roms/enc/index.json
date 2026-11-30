@@ -45,7 +45,7 @@
   "kind": "paradise",
   "size": 16777216,
   "file": "paradise-my-lab-toy.bin.gz",
-  "note": "Try-out: My Lab made over for the Paradise toy. Never run on a real toy."
+  "note": "For the app only: this app's own try at My Lab for the toy never ran on one. For a real toy use a port exported from ParaLab"
  },
  {
   "id": "paradise-neon-planets",

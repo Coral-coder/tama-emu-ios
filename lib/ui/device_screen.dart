@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../emu/rom_info.dart';
+import '../paramix/emergency.dart' show paraLabPort;
 import '../paramix/edition.dart';
 import '../paramix/flash.dart';
 import '../paramix/save_flow.dart' as sf;
@@ -211,17 +212,18 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final keep = _keepSaves && ed != null && (devEd == ed.id || (familyOf(devEd) != null && familyOf(devEd) == familyOf(ed.id)));
     // a ROM that is not a Paradise edition (another board's firmware, My Lab) starts on this toy
     // with a dark screen, and nothing brings the flash screen back then: not written
-    if (ed == null) {
+    final port = paraLabPort(img);
+    if (ed == null && !port) {
       _say('✗ $name is not a ROM for the Paradise toy (it is made for another board). Not written: the toy would stay dark, with no way back short of a chip programmer.');
       return;
     }
-    final rescue = _rescue;
+    final rescue = _rescue && !port; // ParaLab's port keeps its own flash tool and way back
     final yes = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Write to the device?'),
         content: Text(
-          '$name (${ed.name}) → Paradise ${_dev!.info!.name}\n\n'
+          '$name (${ed?.name ?? 'My Lab for the Paradise, by ParaLab'}) → Paradise ${_dev!.info!.name}\n\n'
           '${_onlyChanged ? 'Only the sectors that differ are written.' : 'The whole flash is written.'} '
           '${keep ? 'The device keeps its save.' : _keepSaves ? 'This is another game: the save on the device is replaced by the ROM\'s.' : 'The save on the device is replaced.'}\n\n'
           'Keep the device switched on and the cable in until it is done. Read a backup first if you have none.',

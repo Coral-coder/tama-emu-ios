@@ -237,13 +237,19 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
         // 3: the next ROM. Only a ROM made for this toy: another board's firmware (My Lab) starts
         // on it with a dark screen and no way back short of a chip programmer
         final plain = await lib.bytes(next);
-        if (edition(plain) == null && !madeForTheToy(plain)) {
+        final port = paraLabPort(plain);
+        if (madeForTheToy(plain)) {
+          _say('${next.name} is this app\'s own try at My Lab for the toy. It never ran on a real toy and lacks changes the port that does run needs: not written. Use a My Lab port exported from ParaLab instead.');
+          return;
+        }
+        if (edition(plain) == null && !port) {
           _say('${next.name} is not a ROM for the Paradise toy (it is made for another board). It is not written: the toy would stay dark.');
           return;
         }
-        final img = await _withKeys(next, plain);
+        // ParaLab's My Lab port goes on as it is: its own start, flash tool and way back
+        final img = port ? plain : await _withKeys(next, plain);
         dev.cancelRequested = false;
-        final r = await dev.write(img, onlyChanged: true, keepSaves: false, rescueApp: _flashApp, progress: _prog);
+        final r = await dev.write(img, onlyChanged: true, keepSaves: false, rescueApp: port ? null : _flashApp, progress: _prog);
         _say('${next.name} written (${r.written} sectors).');
         await dev.hello();
         _onToy = next.id;

@@ -1,6 +1,15 @@
 # My Lab on the Paradise's board
 
-Where this stands. Nothing here has run on a real toy.
+Where this stands. Nothing here has run on a real toy, and it is not what to put on one.
+
+**For a real toy, use ParaLab's port** (https://x43x61x69.github.io/ParaLab/, "Experimental,
+Porting"; source github.com/x43x61x69/ParaLab, `src/mylab_menu.js`, `installParadiseGame`). It
+has run on Paradise hardware. Its source shows what this try lacks: the display's SPI must move
+to the other pin group (the default one owns the A and B keys on the Paradise), the pad
+registers of P0 and P1 are written again after the display's start and need the Paradise's
+values there too, P2.3 must stay an input, its own frame presenter and sleep path, and the
+wheel mapped onto My Lab's menus. The app writes a ParaLab port as it is (`paraLabPort` in
+lib/paramix/emergency.dart) and no longer writes this try to a toy.
 
 ## What differs
 
