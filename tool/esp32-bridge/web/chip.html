@@ -48,7 +48,7 @@
 
   <div class="card">
     <h2>2 · Wire it</h2>
-    <p>Batteries out. Open the little hatch in the battery compartment: seven round pads. Hold the toy with the battery marking (単4) on your left, as drawn. Each pad shows where its wire goes on the ESP32.</p>
+    <p>Open the little hatch in the battery compartment: seven round pads. Hold the toy with the battery marking (単4) on your left, as drawn. Each pad shows where its wire goes on the ESP32.</p>
     <div class="row"><label>My board <select id="preset"></select></label></div>
     <svg viewBox="0 0 760 330" style="width:100%;max-width:760px;display:block;margin:6px auto">
       <rect x="0" y="20" width="760" height="290" rx="16" fill="#1f5a3a"/>
@@ -68,7 +68,11 @@
         <text x="280" y="296" id="l_mosi"></text><text x="400" y="296" id="l_clk"></text><text x="520" y="296">pin GND</text><text x="640" y="296">pin GND</text>
       </g>
     </svg>
-    <p>Seven wires. RST and GND both go to a GND pin of the ESP32 (that keeps the toy's own processor quiet). VCC goes to 3V3, never to 5V.</p>
+    <p>RST and GND both go to a GND pin of the ESP32 (that keeps the toy's own processor quiet).</p>
+    <p><b>Power, one of two ways:</b><br>
+    A · <b>Batteries in the toy, no VCC wire</b> (six wires). The toy powers its own chip. Use this when the ESP32 restarts as soon as the wires touch: a small ESP32 board cannot feed the toy's board.<br>
+    B · Batteries out, VCC to the ESP32's 3V3 pin (seven wires). Wire everything first, then plug the ESP32's USB in. Never 5V.<br>
+    Never both: no VCC wire while batteries are in.</p>
     <details><summary>My board has other pin numbers</summary>
       <p style="margin-top:8px">Type the number printed next to the pin each wire is on:</p>
       <label>MISO wire on GPIO <input type="number" id="miso" min="0" max="48"></label>
@@ -87,6 +91,7 @@
       <button id="connect">Connect the ESP32</button>
       <button id="backup" class="plain" disabled>Save what is on it to a file</button>
     </div>
+    <div id="power" class="bad" hidden style="margin-top:12px;font-weight:700">The ESP32 keeps restarting: the toy pulls its 3.3 V down when the VCC wire touches. Take the VCC wire off and put the toy's batteries in instead (see step 2).</div>
     <div id="live" hidden><span id="dot"></span><div><div id="liveHead"></div><div id="liveHint"></div></div></div>
     <div class="row" style="margin-top:12px">
       <input type="file" id="rom" accept=".bin,.rom,application/octet-stream">
@@ -188,12 +193,18 @@ function maker(id) { return ({ 0xC2: 'Macronix', 0xEF: 'Winbond', 0xC8: 'GigaDev
 // One look at the wiring: the chip's id with the data-out line pulled up, and pulled down.
 async function probe() {
   if (!ready) { await setup(); ready = true; }
-  const [st, p] = await ask(6, 0, [], 2500);
-  if (st == 0xFF && p.length == 0) { ready = false; throw new Error('This firmware is too old for the live check: install the firmware of step 1 again.'); }
+  let [st, p] = await ask(6, 0, [], 2500);
+  if (st == 0xFF && p.length == 0) {
+    // the board forgot its pins: it restarted (its power dipped), or its firmware is older
+    await setup(); restarts++;
+    [st, p] = await ask(6, 0, [], 2500);
+    if (st == 0xFF && p.length == 0) { ready = false; throw new Error('This firmware is too old for the live check: install the firmware of step 1 again.'); }
+    if (restarts >= 2) $('power').hidden = false;
+  }
   if (st != 0 || p.length != 8) throw new Error('The programmer gave no look at the wiring.');
   return { up: p[0] << 16 | p[1] << 8 | p[2], down: p[3] << 16 | p[4] << 8 | p[5], status: p[6] };
 }
-let streak = 0, lastId = 0;
+let streak = 0, lastId = 0, restarts = 0;
 function show(r, err) {
   $('live').hidden = false;
   let col = '#c62828', head, hint = '';
