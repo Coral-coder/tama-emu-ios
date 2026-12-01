@@ -28,6 +28,11 @@
     .bad { color: var(--bad); } .good { color: var(--good); }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     #phase { font-weight: 700; margin-top: 10px; }
+    #live { display: flex; gap: 14px; align-items: flex-start; margin-top: 14px; padding: 14px; border-radius: 12px; background: rgba(127,127,127,.12); }
+    #live[hidden] { display: none; }
+    #dot { width: 26px; height: 26px; border-radius: 50%; flex: none; margin-top: 2px; background: #888; }
+    #liveHead { font-weight: 700; font-size: 17px; } #liveHint { font-size: 14px; color: var(--muted); margin-top: 4px; line-height: 1.45; white-space: pre-line; }
+    details { margin-top: 8px; font-size: 14px; } summary { cursor: pointer; color: var(--accent); }
   </style>
 </head>
 <body>
@@ -42,31 +47,47 @@
   </div>
 
   <div class="card">
-    <h2>2 · Wire the chip</h2>
-    <p>Batteries out of the toy. Hold the toy's reset button down the whole time (tape it), so its own processor keeps off the wires. Leg 1 is at the dot on the chip.</p>
-    <div class="row">
-      <label>Board <select id="preset"></select></label>
-    </div>
-    <table>
-      <tr><th>Chip leg</th><th>What</th><th>ESP32 pin</th></tr>
-      <tr><td>1</td><td>chip select</td><td>GPIO <input type="number" id="cs" min="0" max="48"></td></tr>
-      <tr><td>2</td><td>data out</td><td>GPIO <input type="number" id="miso" min="0" max="48"></td></tr>
-      <tr><td>4</td><td>ground</td><td>GND</td></tr>
-      <tr><td>5</td><td>data in</td><td>GPIO <input type="number" id="mosi" min="0" max="48"></td></tr>
-      <tr><td>6</td><td>clock</td><td>GPIO <input type="number" id="clk" min="0" max="48"></td></tr>
-      <tr><td>8</td><td>power</td><td>3V3 (never 5 V)</td></tr>
-    </table>
-    <p style="margin-top:10px">Legs 3 and 7 stay free. <label>Speed <select id="khz"><option value="500">0.5 MHz (long or loose wires)</option><option value="2000" selected>2 MHz</option><option value="8000">8 MHz (short wires)</option></select></label></p>
+    <h2>2 · Wire it</h2>
+    <p>Batteries out. Open the little hatch in the battery compartment: seven round pads. Hold the toy with the battery marking (単4) on your left, as drawn. Each pad shows where its wire goes on the ESP32.</p>
+    <div class="row"><label>My board <select id="preset"></select></label></div>
+    <svg viewBox="0 0 760 330" style="width:100%;max-width:760px;display:block;margin:6px auto">
+      <rect x="0" y="20" width="760" height="290" rx="16" fill="#1f5a3a"/>
+      <text x="40" y="185" fill="#2f7d53" font-size="44" font-weight="700">単4</text>
+      <rect x="190" y="58" width="540" height="214" rx="12" fill="#c9cdd2"/>
+      <g font-size="19" font-weight="700" text-anchor="middle">
+        <circle cx="400" cy="120" r="36" fill="#f6e3b0" stroke="#4fc3f7" stroke-width="7"/><text x="400" y="127" fill="#b71c1c">MISO</text>
+        <circle cx="520" cy="120" r="36" fill="#f6e3b0" stroke="#ffd54f" stroke-width="7"/><text x="520" y="127" fill="#b71c1c">CS</text>
+        <circle cx="640" cy="120" r="36" fill="#f6e3b0" stroke="#e57373" stroke-width="7"/><text x="640" y="127" fill="#b71c1c">VCC</text>
+        <circle cx="280" cy="210" r="36" fill="#f6e3b0" stroke="#81c784" stroke-width="7"/><text x="280" y="217" fill="#b71c1c">MOSI</text>
+        <circle cx="400" cy="210" r="36" fill="#f6e3b0" stroke="#ffb74d" stroke-width="7"/><text x="400" y="217" fill="#b71c1c">CLK</text>
+        <circle cx="520" cy="210" r="36" fill="#f6e3b0" stroke="#ce93d8" stroke-width="7"/><text x="520" y="217" fill="#b71c1c">RST</text>
+        <circle cx="640" cy="210" r="36" fill="#f6e3b0" stroke="#616161" stroke-width="7"/><text x="640" y="217" fill="#b71c1c">GND</text>
+      </g>
+      <g font-size="17" font-weight="700" text-anchor="middle" fill="#fff">
+        <text x="400" y="48" id="l_miso"></text><text x="520" y="48" id="l_cs"></text><text x="640" y="48">pin 3V3</text>
+        <text x="280" y="296" id="l_mosi"></text><text x="400" y="296" id="l_clk"></text><text x="520" y="296">pin GND</text><text x="640" y="296">pin GND</text>
+      </g>
+    </svg>
+    <p>Seven wires. RST and GND both go to a GND pin of the ESP32 (that keeps the toy's own processor quiet). VCC goes to 3V3, never to 5V.</p>
+    <details><summary>My board has other pin numbers</summary>
+      <p style="margin-top:8px">Type the number printed next to the pin each wire is on:</p>
+      <label>MISO wire on GPIO <input type="number" id="miso" min="0" max="48"></label>
+      <label>CS wire on GPIO <input type="number" id="cs" min="0" max="48"></label>
+      <label>MOSI wire on GPIO <input type="number" id="mosi" min="0" max="48"></label>
+      <label>CLK wire on GPIO <input type="number" id="clk" min="0" max="48"></label>
+      <p>Clipping straight onto the chip's legs instead of the pads: leg 1 CS, 2 MISO, 4 GND, 5 MOSI, 6 CLK, 8 VCC; hold the reset button down.</p>
+    </details>
+    <p style="margin-top:10px"><label>Speed <select id="khz"><option value="500" selected>0.5 MHz (hand-held or long wires)</option><option value="2000">2 MHz</option><option value="8000">8 MHz (short, fixed wires)</option></select></label></p>
   </div>
 
   <div class="card">
     <h2>3 · The chip</h2>
-    <p>Nothing is written before the chip answers with its name as a 16 MB flash.</p>
+    <p>Connect the ESP32 and the wiring is checked several times a second: move a wire and watch. Writing opens once the chip has answered steadily.</p>
     <div class="row">
       <button id="connect">Connect the ESP32</button>
-      <button id="ident" disabled>Read the chip's name</button>
       <button id="backup" class="plain" disabled>Save what is on it to a file</button>
     </div>
+    <div id="live" hidden><span id="dot"></span><div><div id="liveHead"></div><div id="liveHint"></div></div></div>
     <div class="row" style="margin-top:12px">
       <input type="file" id="rom" accept=".bin,.rom,application/octet-stream">
       <button id="write" disabled>Write this ROM</button>
@@ -82,8 +103,11 @@
 const $ = id => document.getElementById(id);
 const PRESETS = [['ESP32-S3', 10, 12, 11, 13], ['ESP32 (classic)', 5, 18, 23, 19], ['ESP32-C3', 7, 4, 6, 5], ['ESP32-C6', 18, 19, 20, 21]];
 PRESETS.forEach((p, i) => $('preset').add(new Option(p[0], i)));
-function fill() { const p = PRESETS[$('preset').value]; $('cs').value = p[1]; $('clk').value = p[2]; $('mosi').value = p[3]; $('miso').value = p[4]; }
-$('preset').onchange = fill; fill();
+function labels() { for (const k of ['cs', 'clk', 'mosi', 'miso']) $('l_' + k).textContent = 'pin ' + ($(k).value || '?'); ready = false; }
+function fill() { const p = PRESETS[$('preset').value]; $('cs').value = p[1]; $('clk').value = p[2]; $('mosi').value = p[3]; $('miso').value = p[4]; labels(); }
+let ready = false;   // the board has the pins of the boxes
+$('preset').onchange = fill; for (const k of ['cs', 'clk', 'mosi', 'miso']) $(k).oninput = labels; fill();
+$('khz').onchange = () => { ready = false; };
 
 function say(s, cls) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('log').prepend(d); }
 function phase(s, v) { $('phase').textContent = s; $('bar').hidden = v == null; if (v != null) $('bar').value = v; }
@@ -104,7 +128,7 @@ async function pump() {
       if (wake) { const w = wake; wake = null; w(); }
     }
   } catch (e) { say('The port closed: ' + e.message, 'bad'); }
-  port = null; chipId = null; buttons();
+  port = null; chipId = null; ready = false; $('live').hidden = true; buttons();
 }
 async function ask(cmd, addr, payload, ms = 4000) {
   const f = new Uint8Array(10 + payload.length + 4);
@@ -161,19 +185,46 @@ const plausible = id => id != 0 && id != 0xFFFFFF && (id & 255) == 0x18;
 const hex6 = id => id.toString(16).padStart(6, '0').toUpperCase();
 function maker(id) { return ({ 0xC2: 'Macronix', 0xEF: 'Winbond', 0xC8: 'GigaDevice', 0x20: 'XMC / Micron', 0x0B: 'XTX' })[id >> 16] || 'maker 0x' + (id >> 16).toString(16); }
 
-async function identify() {
-  // twice the same answer: one lucky read on a loose wire is not enough
-  const [a, st] = await setup(); const [b] = await setup();
-  chipId = null;
-  if (a != b) { say('The chip answers differently each time (' + hex6(a) + ', ' + hex6(b) + '): a loose wire, or the toy\'s processor is talking too. Hold its reset down. Nothing is written.', 'bad'); return false; }
-  if (!plausible(a)) {
-    say('The chip does not answer as a 16 MB flash (it says ' + hex6(a) + '). ' + (a == 0 || a == 0xFFFFFF ? 'Nothing comes back: check every wire, 3.3 V and ground, and that the toy\'s reset is held down.' : 'That looks like a bad contact.') + ' Nothing is written.', 'bad');
-    return false;
-  }
-  chipId = a;
-  say('Chip found: ' + maker(a) + ', id ' + hex6(a) + (st & 0x3C ? ' (write protected: lifted when writing)' : '') + '.', 'good');
-  return true;
+// One look at the wiring: the chip's id with the data-out line pulled up, and pulled down.
+async function probe() {
+  if (!ready) { await setup(); ready = true; }
+  const [st, p] = await ask(6, 0, [], 2500);
+  if (st == 0xFF && p.length == 0) { ready = false; throw new Error('This firmware is too old for the live check: install the firmware of step 1 again.'); }
+  if (st != 0 || p.length != 8) throw new Error('The programmer gave no look at the wiring.');
+  return { up: p[0] << 16 | p[1] << 8 | p[2], down: p[3] << 16 | p[4] << 8 | p[5], status: p[6] };
 }
+let streak = 0, lastId = 0;
+function show(r, err) {
+  $('live').hidden = false;
+  let col = '#c62828', head, hint = '';
+  if (err) { head = 'The ESP32 does not answer'; hint = err; streak = 0; }
+  else if (r.up == r.down && plausible(r.up)) {
+    streak = r.up == lastId ? streak + 1 : 1; lastId = r.up;
+    col = streak >= 4 ? '#2e7d32' : '#f9a825';
+    head = 'The chip answers: ' + maker(r.up) + ', ' + hex6(r.up) + (streak >= 4 ? '. Steady, ready.' : '. Hold still…');
+    hint = r.status & 0x3C ? 'Write protected: that is lifted when writing.' : '';
+  } else {
+    streak = 0;
+    if (r.up == 0xFFFFFF && r.down == 0) { head = 'Nothing answers on MISO'; hint = 'The chip is not talking. Most often: the MISO wire or the CS wire is not touching its pad, or the chip has no power (VCC to 3V3, GND to GND).\nAlso check the wires sit on the ESP32 pins shown in the drawing.'; }
+    else if (r.up == 0 && r.down == 0) { head = 'MISO is held low'; hint = 'The chip has no power, or MISO touches ground. Check VCC to 3V3 and GND to GND.'; }
+    else if (r.up == 0xFFFFFF && r.down == 0xFFFFFF) { head = 'MISO is held high'; hint = 'The chip is powered but does not hear the question: check the CS, CLK and MOSI wires. Or MISO touches VCC.'; }
+    else { head = 'Something answers, but garbled (' + hex6(r.up) + ' / ' + hex6(r.down) + ')'; hint = 'A wire makes poor contact (CLK or MOSI most often), two wires are swapped, or the toy\'s processor talks too: is RST on GND? Try the slowest speed.'; }
+  }
+  $('dot').style.background = col; $('liveHead').textContent = head; $('liveHint').textContent = hint;
+  const was = chipId; chipId = streak >= 4 ? lastId : null;
+  if (was != chipId) buttons();
+}
+// before a job: the chip has to answer right, twice in a row
+async function identify() {
+  const a = await probe(), b = await probe();
+  if (a.up == a.down && b.up == b.down && a.up == b.up && plausible(a.up)) { chipId = a.up; say('Chip: ' + maker(a.up) + ', id ' + hex6(a.up) + '.', 'good'); return true; }
+  chipId = null; show(b); say('The chip stopped answering right. Nothing is written. See the live check above.', 'bad'); return false;
+}
+// the live look, a few times a second while nothing else runs
+let chain = Promise.resolve();
+const excl = f => { const p = chain.then(f, f); chain = p.catch(() => {}); return p; };
+setInterval(() => { if (port && !busy && !looking) { looking = true; excl(async () => { try { if (port && !busy) show(await probe()); } catch (e) { if (port && !busy) show(null, e.message); } looking = false; }); } }, 300);
+let looking = false;
 
 // ---- which ROM is this (the id page of the Paradise editions) ----
 function editionOf(rom) {
@@ -187,14 +238,14 @@ function editionOf(rom) {
 function buttons() {
   const on = !!port && !busy, ok = on && chipId != null;
   $('connect').textContent = port ? 'Disconnect' : 'Connect the ESP32';
-  $('connect').disabled = busy; $('ident').disabled = !on; $('backup').disabled = !ok;
+  $('connect').disabled = busy; $('backup').disabled = !ok;
   $('write').disabled = !ok || !$('rom').files.length; $('cancel').disabled = !busy;
 }
 $('rom').onchange = buttons;
 async function task(f) {
   if (busy) return; busy = true; stop = false; buttons();
   let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch (e) {}
-  try { await f(); } catch (e) { say('Stopped: ' + e.message, 'bad'); }
+  try { await excl(f); } catch (e) { say('Stopped: ' + e.message, 'bad'); }
   try { lock?.release(); } catch (e) {}
   busy = false; phase('', null); buttons();
 }
@@ -202,7 +253,7 @@ $('cancel').onclick = () => { stop = true; };
 
 $('connect').onclick = async () => {
   if (!('serial' in navigator)) { say('This browser cannot open serial ports. Use Chrome or Edge on a computer.', 'bad'); return; }
-  if (port) { try { await reader.cancel(); writer.releaseLock(); await port.close(); } catch (e) {} port = null; chipId = null; buttons(); return; }
+  if (port) { try { await reader.cancel(); writer.releaseLock(); await port.close(); } catch (e) {} port = null; chipId = null; ready = false; $('live').hidden = true; buttons(); return; }
   try {
     const p = await navigator.serial.requestPort();
     await p.open({ baudRate: 115200, bufferSize: 65536 });
@@ -231,10 +282,9 @@ $('connect').onclick = async () => {
       if (/waiting for download/i.test(got)) say('The board sits in its loader. Press its EN / RST button once, then "Read the chip\'s name".', 'bad');
     }
     buttons();
-    await task(identify);
+    ready = false;
   } catch (e) { say('Not connected: ' + e.message, 'bad'); }
 };
-$('ident').onclick = () => task(identify);
 
 $('backup').onclick = () => task(async () => {
   if (!await identify()) return;
@@ -286,6 +336,7 @@ $('write').onclick = () => task(async () => {
     phase('Checking  ' + Math.round((a + 0x10000) / img.length * 100) + ' %', (a + 0x10000) / img.length);
   }
   try { await ask(5, 0, [], 1500); } catch (e) {}
+  ready = false;
   chipId = null;
   say('Done in ' + Math.round((Date.now() - t0) / 1000) + ' s: ' + written + ' sectors written, the whole chip checked against ' + file.name + '. Take the wires off, let go of reset, put the batteries in and press reset once.', 'good');
 });

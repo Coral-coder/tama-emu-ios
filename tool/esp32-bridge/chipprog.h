@@ -11,10 +11,15 @@
 //   4 WRITE  payload: one sector of 4096 bytes for `address`              -> CRC-32 of the sector now (4);
 //            status 0 written and read back, 3 it already held these bytes, 1 it does not hold them
 //   5 RELEASE                                                             -> the pins let go
+//   6 PROBE  (for a live look at the wiring, asked several times a second) -> the chip's id read
+//            with the data-out line pulled up (3), the same with it pulled down (3), status
+//            register (1), 0 (1). A chip that drives the line gives the same id twice; a line
+//            nothing drives gives FFFFFF and 000000.
 // Status 0xFF: not set up, or a bad frame.
 #pragma once
 #include <Arduino.h>
 #include <SPI.h>
+#include <driver/gpio.h>
 
 class ChipProg {
  public:
@@ -216,6 +221,21 @@ class ChipProg {
     }
     if (!ready) {
       reply(out, cmd, 0xFF, nullptr, 0);
+      return;
+    }
+    if (cmd == 6) {
+      uint8_t r[8];
+      for (int k = 0; k < 2; k++) {
+        gpio_set_pull_mode((gpio_num_t)miso, k ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+        delayMicroseconds(300);
+        start();
+        spi->transfer(0x9F);
+        r[k * 3] = spi->transfer(0), r[k * 3 + 1] = spi->transfer(0), r[k * 3 + 2] = spi->transfer(0);
+        stop();
+      }
+      gpio_set_pull_mode((gpio_num_t)miso, GPIO_FLOATING);
+      r[6] = statusReg(), r[7] = 0;
+      reply(out, cmd, 0, r, 8);
       return;
     }
     if (cmd == 2 && n >= 2) {

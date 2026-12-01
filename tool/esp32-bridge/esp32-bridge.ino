@@ -37,7 +37,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.6"
+#define FW_VERSION "2.7"
 #ifdef CHIP_PROG
 #define CHIP_NOTE " with the chip programmer"
 #else
