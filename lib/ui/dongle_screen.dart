@@ -116,7 +116,22 @@ class _DongleScreenState extends State<DongleScreen> {
 
   Future<void> _update(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
-    final fw = await d.latestFirmware();
+    // an ESP32-S3 has two firmwares: the bridge, and the bridge that is a USB network adapter too
+    var usbNet = false;
+    if ('${d.state['chip']}' == 'ESP32-S3') {
+      final pick = await showDialog<bool>(
+        context: context,
+        builder: (c) => SimpleDialog(title: const Text('Which firmware?'), children: [
+          SimpleDialogOption(onPressed: () => Navigator.pop(c, false), child: const Text('Bridge (Bluetooth and Wi-Fi)')),
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Bridge that is a USB network adapter too\nIts USB port into the phone; in the app connect to 192.168.7.1, port 23. New, not yet tried on a phone.')),
+        ]),
+      );
+      if (pick == null) return;
+      usbNet = pick;
+    }
+    final fw = await d.latestFirmware(usbNet: usbNet);
     if (!context.mounted) return;
     if (fw == null) {
       messenger.showSnackBar(const SnackBar(content: Text('No firmware found for this board (or no network).')));

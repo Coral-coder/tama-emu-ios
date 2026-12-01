@@ -144,9 +144,14 @@ class Dongle extends ChangeNotifier {
   bool get canUpdate => _cfg != null && _ota != null && state['ota'] == true;
 
   /// The newest firmware for this board on GitHub: (version, build, url, size), or null.
-  Future<({String version, int build, String url, int size})?> latestFirmware() async {
-    final slug = _slugs['${state['chip']}'];
+  /// [usbNet]: the build that makes an ESP32-S3 a USB network adapter as well (192.168.7.1).
+  Future<({String version, int build, String url, int size})?> latestFirmware({bool usbNet = false}) async {
+    var slug = _slugs['${state['chip']}'];
     if (slug == null) return null;
+    if (usbNet) {
+      if (slug != 'esp32s3') return null;
+      slug = 'usbnet-esp32s3';
+    }
     final client = HttpClient()..userAgent = 'Tama-app-updater';
     try {
       final req = await client.getUrl(Uri.parse('https://api.github.com/repos/$_repo/releases?per_page=40'));
