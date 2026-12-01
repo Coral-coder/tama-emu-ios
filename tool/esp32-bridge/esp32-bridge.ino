@@ -28,6 +28,10 @@
 #ifdef CHIP_PROG
 #include "chipprog.h"
 #endif
+// The bridge as a USB network adapter (usbnet.h): only in the builds made with -DUSB_NET.
+#ifdef USB_NET
+#include "usbnet.h"
+#endif
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4) || defined(BOARD_TLORA_V161)
 #include <SSD1306Wire.h>
 #include <Wire.h>
@@ -38,6 +42,10 @@
 #define CHIP_NOTE " with the chip programmer"
 #else
 #define CHIP_NOTE ""
+#endif
+#ifdef USB_NET
+#undef CHIP_NOTE
+#define CHIP_NOTE " as a USB network adapter (192.168.7.1)"
 #endif
 
 #if defined(BOARD_HELTEC_V3) || defined(BOARD_HELTEC_V4)
@@ -628,6 +636,9 @@ void setup() {
   BLEDevice::startAdvertising();
 
   startWifi();
+#ifdef USB_NET
+  usbNetStart();
+#endif
 #ifdef BOARD_BUTTON
   pinMode(BOARD_BUTTON, INPUT_PULLUP);
 #endif
