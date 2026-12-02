@@ -37,7 +37,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.7"
+#define FW_VERSION "2.8"
 #ifdef CHIP_PROG
 #define CHIP_NOTE " with the chip programmer"
 #else
@@ -157,6 +157,14 @@ void saveSettings() {
 }
 
 uint32_t bytesIn = 0, bytesOut = 0;  // from / to the toy
+// The board's own USB port as a plain serial adapter to the toy's line (boards whose USB port is
+// the chip's own: S3, C3, C6): what a computer sends goes to the toy, what the toy says comes
+// back, so the board stands in for a USB serial dongle (Paramix Studio, ParaLab: 460800 baud).
+// Not in the chip programmer's build, which talks over that port itself.
+#if ARDUINO_USB_CDC_ON_BOOT && !defined(CHIP_PROG)
+#define USB_LINK 1
+uint32_t usbSeen = 0;  // when the computer last sent something (0: never; nothing is sent back before)
+#endif
 
 // ---- Bluetooth: the app side (server) ---------------------------------------------------------
 BLEServer *srv = nullptr;
@@ -603,6 +611,9 @@ void handleCfg(const String &line) {
 void setup() {
   pinMode(LED, OUTPUT);
   Serial.begin(115200);
+#if defined(USB_LINK) && !defined(USB_NET)
+  Serial.setTxTimeoutMs(0);  // a computer that stopped listening must not hold the bridge up
+#endif
   loadSettings();
 #if CONFIG_IDF_TARGET_ESP32
   Toy.setRxBufferSize(4096);  // the first ESP32 has little memory left beside Bluetooth and Wi-Fi
@@ -692,6 +703,17 @@ void loop() {
     client.setNoDelay(true);
   }
   uint8_t buf[512];
+#ifdef USB_LINK
+  {
+    int k = Serial.available();
+    if (k > 0) {
+      k = Serial.readBytes(buf, min(k, (int)sizeof(buf)));
+      Toy.write(buf, k);
+      bytesOut += k;
+      usbSeen = millis() | 1;
+    }
+  }
+#endif
   while (client && client.connected() && client.available()) {
     int n = client.read(buf, sizeof(buf));
     if (n > 0) {
@@ -704,6 +726,9 @@ void loop() {
     n = Toy.read(buf, min(n, (int)sizeof(buf)));
     bytesIn += n;
     if (client && client.connected()) client.write(buf, n);
+#ifdef USB_LINK
+    if (usbSeen) Serial.write(buf, n);
+#endif
     if (appConnected && txChar) notifyChunks(txChar, buf, n);
     peerSend(buf, n);
   }
