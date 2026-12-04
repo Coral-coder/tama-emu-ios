@@ -192,7 +192,7 @@ class _DongleScreenState extends State<DongleScreen> {
                 title: const Text('Update the firmware'),
                 subtitle: Text(d.canUpdate
                     ? 'Over Bluetooth, from here. Takes a few minutes.'
-                    : 'This firmware cannot take updates over Bluetooth yet: flash 2.2 or later once over USB (the web flasher), from then on it updates here.'),
+                    : 'This firmware cannot take updates over Bluetooth yet: flash it once over USB with the web flasher (a build from this source needs a partition scheme with OTA), from then on it updates here.'),
                 enabled: d.canUpdate,
                 onTap: () => _update(context),
               ),

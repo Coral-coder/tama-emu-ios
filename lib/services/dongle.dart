@@ -211,7 +211,7 @@ class Dongle extends ChangeNotifier {
   /// unless the whole image arrived intact.
   Future<String?> update(({String version, int build, String url, int size}) fw) async {
     final ota = _ota;
-    if (!canUpdate || ota == null) return 'This bridge cannot be updated from the app yet: flash firmware 2.2 or later once over USB.';
+    if (!canUpdate || ota == null) return 'This bridge cannot be updated from the app yet: flash it once over USB with firmware from the Releases page (built with room for an update).';
     final client = HttpClient()..userAgent = 'Tama-app-updater';
     try {
       updateNote = 'Downloading the firmware …';
