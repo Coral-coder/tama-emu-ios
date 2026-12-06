@@ -1,5 +1,5 @@
---- fw.orig.c	2026-11-29 02:33:54.314659327 +0000
-+++ fw.c	2026-11-29 02:35:04.408373775 +0000
+--- fw.orig.c	2026-12-06 16:27:23.398639667 +0000
++++ fw.c	2026-12-06 16:28:34.942453727 +0000
 @@ -117,9 +117,11 @@
  
  /* ============================ UART input/output ============================ */
@@ -49,7 +49,7 @@
    for(int r=0;r<16;r++) for(int c=0;c<SCR_W;c++) fb[(STATUS_Y+r)*SCR_W+c]=status[r*SCR_W+c];
    u32 fillx = BAR_X0 + ((BAR_X1-BAR_X0)*num)/(den?den:1);
    for(u32 y=BAR_Y0;y<BAR_Y1;y++) for(u32 x=BAR_X0;x<fillx;x++) fb[y*SCR_W+x]=ACC565;
-@@ -427,6 +436,102 @@
+@@ -427,6 +436,216 @@
  }
  #endif
  
@@ -67,7 +67,120 @@
 +  U_LCR=0x83; U_DATA=d; U_LCR=0x03;
 +  g_key[2]=(u8)(d!=0x1Au); g_key[3]=0;
 +}
++static u32 rd32q(const u8* p){ return p[0]|(p[1]<<8)|(p[2]<<16)|((u32)p[3]<<24); }
++/* ===== Tama app: back to the game =====
++ * A reset asked of the core keeps the program RAM and starts what is in it: with the flash app
++ * in there, that is the flash app again (a "restart" that never left). So the game's first
++ * program is put back first, as the chip's own loader does it at power-on: the 64 KB the load
++ * table at flash 0 names, decrypted when the table says they are encrypted (AES-256, chained
++ * over reversed blocks, the chain anew every 4 KB), checked against the table's CRC-32, and
++ * only then copied over the program RAM by a few instructions in the work RAM, followed by the
++ * reset. When the sum does not match (another key, a broken table) nothing is done here and the
++ * older ways follow. */
++static const u8 AES_S[256]={
++  0x63,0x7C,0x77,0x7B,0xF2,0x6B,0x6F,0xC5,0x30,0x01,0x67,0x2B,0xFE,0xD7,0xAB,0x76,
++  0xCA,0x82,0xC9,0x7D,0xFA,0x59,0x47,0xF0,0xAD,0xD4,0xA2,0xAF,0x9C,0xA4,0x72,0xC0,
++  0xB7,0xFD,0x93,0x26,0x36,0x3F,0xF7,0xCC,0x34,0xA5,0xE5,0xF1,0x71,0xD8,0x31,0x15,
++  0x04,0xC7,0x23,0xC3,0x18,0x96,0x05,0x9A,0x07,0x12,0x80,0xE2,0xEB,0x27,0xB2,0x75,
++  0x09,0x83,0x2C,0x1A,0x1B,0x6E,0x5A,0xA0,0x52,0x3B,0xD6,0xB3,0x29,0xE3,0x2F,0x84,
++  0x53,0xD1,0x00,0xED,0x20,0xFC,0xB1,0x5B,0x6A,0xCB,0xBE,0x39,0x4A,0x4C,0x58,0xCF,
++  0xD0,0xEF,0xAA,0xFB,0x43,0x4D,0x33,0x85,0x45,0xF9,0x02,0x7F,0x50,0x3C,0x9F,0xA8,
++  0x51,0xA3,0x40,0x8F,0x92,0x9D,0x38,0xF5,0xBC,0xB6,0xDA,0x21,0x10,0xFF,0xF3,0xD2,
++  0xCD,0x0C,0x13,0xEC,0x5F,0x97,0x44,0x17,0xC4,0xA7,0x7E,0x3D,0x64,0x5D,0x19,0x73,
++  0x60,0x81,0x4F,0xDC,0x22,0x2A,0x90,0x88,0x46,0xEE,0xB8,0x14,0xDE,0x5E,0x0B,0xDB,
++  0xE0,0x32,0x3A,0x0A,0x49,0x06,0x24,0x5C,0xC2,0xD3,0xAC,0x62,0x91,0x95,0xE4,0x79,
++  0xE7,0xC8,0x37,0x6D,0x8D,0xD5,0x4E,0xA9,0x6C,0x56,0xF4,0xEA,0x65,0x7A,0xAE,0x08,
++  0xBA,0x78,0x25,0x2E,0x1C,0xA6,0xB4,0xC6,0xE8,0xDD,0x74,0x1F,0x4B,0xBD,0x8B,0x8A,
++  0x70,0x3E,0xB5,0x66,0x48,0x03,0xF6,0x0E,0x61,0x35,0x57,0xB9,0x86,0xC1,0x1D,0x9E,
++  0xE1,0xF8,0x98,0x11,0x69,0xD9,0x8E,0x94,0x9B,0x1E,0x87,0xE9,0xCE,0x55,0x28,0xDF,
++  0x8C,0xA1,0x89,0x0D,0xBF,0xE6,0x42,0x68,0x41,0x99,0x2D,0x0F,0xB0,0x54,0xBB,0x16};
++static u8 aes_x(u8 x){ return (u8)((x<<1) ^ ((x&0x80u)?0x1Bu:0u)); }
++static u8 aes_m(u8 a,u8 b){ u8 r=0; while(b){ if(b&1u) r^=a; a=aes_x(a); b>>=1; } return r; }
++static void aes_keys(const u8* key,u32 nk,u8* rk){
++  u32 n=4u*(nk+7u); u8 rc=1;
++  for(u32 i=0;i<4u*nk;i++) rk[i]=key[i];
++  for(u32 i=nk;i<n;i++){
++    u8 t0=rk[4*i-4],t1=rk[4*i-3],t2=rk[4*i-2],t3=rk[4*i-1];
++    if(i%nk==0){ u8 x=t0; t0=AES_S[t1]^rc; t1=AES_S[t2]; t2=AES_S[t3]; t3=AES_S[x]; rc=aes_x(rc); }
++    else if(nk>6u && i%nk==4u){ t0=AES_S[t0]; t1=AES_S[t1]; t2=AES_S[t2]; t3=AES_S[t3]; }
++    rk[4*i]=rk[4*(i-nk)]^t0; rk[4*i+1]=rk[4*(i-nk)+1]^t1; rk[4*i+2]=rk[4*(i-nk)+2]^t2; rk[4*i+3]=rk[4*(i-nk)+3]^t3;
++  }
++}
++static void aes_enc(const u8* rk,u32 nr,u8* s){
++  u8 t[16];
++  for(u32 i=0;i<16;i++) s[i]^=rk[i];
++  for(u32 r=1;r<=nr;r++){
++    for(u32 c=0;c<4;c++) for(u32 w=0;w<4;w++) t[4*c+w]=AES_S[s[4*((c+w)&3u)+w]];
++    for(u32 c=0;c<4;c++){
++      u8 a0=t[4*c],a1=t[4*c+1],a2=t[4*c+2],a3=t[4*c+3];
++      if(r<nr){ s[4*c]=aes_x(a0)^aes_x(a1)^a1^a2^a3; s[4*c+1]=a0^aes_x(a1)^aes_x(a2)^a2^a3;
++                s[4*c+2]=a0^a1^aes_x(a2)^aes_x(a3)^a3; s[4*c+3]=aes_x(a0)^a0^a1^a2^aes_x(a3); }
++      else { s[4*c]=a0; s[4*c+1]=a1; s[4*c+2]=a2; s[4*c+3]=a3; }
++    }
++    for(u32 i=0;i<16;i++) s[i]^=rk[16*r+i];
++  }
++}
++static void aes_dec(const u8* rk,u32 nr,const u8* inv,u8* s){
++  u8 t[16];
++  for(u32 i=0;i<16;i++) s[i]^=rk[16*nr+i];
++  for(u32 r=nr;r-->0;){
++    for(u32 c=0;c<4;c++) for(u32 w=0;w<4;w++) t[4*((c+w)&3u)+w]=inv[s[4*c+w]];
++    for(u32 i=0;i<16;i++) t[i]^=rk[16*r+i];
++    for(u32 c=0;c<4;c++){
++      u8 a0=t[4*c],a1=t[4*c+1],a2=t[4*c+2],a3=t[4*c+3];
++      if(r>0){ s[4*c]=aes_m(a0,14)^aes_m(a1,11)^aes_m(a2,13)^aes_m(a3,9); s[4*c+1]=aes_m(a0,9)^aes_m(a1,14)^aes_m(a2,11)^aes_m(a3,13);
++               s[4*c+2]=aes_m(a0,13)^aes_m(a1,9)^aes_m(a2,14)^aes_m(a3,11); s[4*c+3]=aes_m(a0,11)^aes_m(a1,13)^aes_m(a2,9)^aes_m(a3,14); }
++      else { s[4*c]=a0; s[4*c+1]=a1; s[4*c+2]=a2; s[4*c+3]=a3; }
++    }
++  }
++}
++/* r0 = where the program lies in the work RAM, r1 = its length: over the program RAM, then the reset
++ * (as Paramix's start stub ends). Copied into the work RAM before it runs: it writes over this app. */
++__attribute__((naked,noinline,used)) static void ram_go(u32 src,u32 len){
++  __asm__ volatile(
++    "cpsid i\n movs r2,#0\n 1: ldr r3,[r0,r2]\n str r3,[r2]\n adds r2,#4\n cmp r2,r1\n blo 1b\n dsb\n isb\n"
++    "ldr r0,=0xE000ED08\n movs r1,#0\n str r1,[r0]\n ldr r0,=0xE000ED0C\n ldr r1,[r0]\n and r1,r1,#0x700\n"
++    "ldr r2,=0x05FA0004\n orrs r1,r2\n str r1,[r0]\n dsb\n 2: b 2b\n .ltorg\n .align 2\n");
++}
++static void back_to_firmware(void){
++  static const u8 DK[4]={0x5A,0xAF,0x34,0xFB};   /* the device key of the Paradise */
++  u8* const stage=(u8*)0x18000000u;               /* 64 KB of work RAM (the screen's picture is given up) */
++  u8 key[32], iv[16], prev[16], ct[16], rk[240], inv[256];
++  flash_read(0, SECBUF, 0x1000);
++  if(rd32q(sec)!=0x494E4F53u) return;             /* "SONI"XDEV */
++  u32 cfg=rd32q(sec+8), addr=rd32q(sec+0x10), size=rd32q(sec+0x14), want=rd32q(sec+0x24);
++  if(addr<0x60001000u || addr>=0x61000000u || size==0 || size>0x10000u || (size&0xFFFu)) return;
++  u32 fo=addr-0x60000000u;
++  if(!(cfg&1u)){
++    flash_read(fo,(u32)stage,size);
++  }else{
++    for(u32 i=0;i<32;i++) key[i]=sec[0x28+31-i];
++    for(u32 i=0;i<16;i++) iv[i]=key[16+i]^DK[i&3u];
++    aes_keys(key,4,rk); aes_enc(rk,10,iv);
++    aes_keys(key,8,rk);
++    for(u32 i=0;i<256;i++) inv[AES_S[i]]=(u8)i;
++    for(u32 s=0;s<size;s+=0x1000u){
++      flash_read(fo+s, DMABUF, 0x1000);
++      for(u32 i=0;i<16;i++) prev[i]=iv[i];
++      for(u32 b=0;b<0x1000u;b+=16){
++        u8 pt[16];
++        for(u32 i=0;i<16;i++){ ct[i]=dma[b+15-i]; pt[i]=ct[i]; }
++        aes_dec(rk,14,inv,pt);
++        for(u32 i=0;i<16;i++){ stage[s+b+15-i]=pt[i]^prev[i]; prev[i]=ct[i]; }
++      }
++      REG(0x4000800Cu)=0x5AFA55AAu; REG(0x4000900Cu)=0x5AFA55AAu;
++    }
++  }
++  if((crc32_buf(0xFFFFFFFFu,stage,size)^0xFFFFFFFFu)!=want) return;
++#if ANZEIGE
++  lcd_cmd(0x28,0,0);                 /* display off: the game sets it up anew */
++  REG(0x40002000u)=0;                /* backlight off */
++#endif
++  { const u8* f=(const u8*)((u32)ram_go & ~1u); u8* d=(u8*)0x1801F800u; for(u32 i=0;i<128;i++) d[i]=f[i]; }
++  ((void(*)(u32,u32))0x1801F801u)((u32)stage,size);
++}
 +static void restart_now(void){
++  back_to_firmware();                      /* the game's first program into the program RAM, then the reset */
 +  *(volatile u32*)0xE000ED0Cu=0x05FA0004u; /* AIRCR: SYSRESETREQ */
 +  MS(200);
 +  REG(0x40008000u)=0x5AFA0001u;            /* watchdog on, and no longer fed */
@@ -146,13 +259,14 @@
 +#if ANZEIGE && HALTBILD
 +  draw_live(st_neustart, 1, 1);
 +#endif
++  back_to_firmware();
 +  sleep_out();
 +}
 +
  /* ============================ PAU1 ============================ */
  static u32 rd32(const u8* p){ return p[0]|(p[1]<<8)|(p[2]<<16)|((u32)p[3]<<24); }
  static void wr32(u8* p, u32 v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
-@@ -456,6 +561,7 @@
+@@ -456,6 +675,7 @@
    u16 plen=f[20]|(f[21]<<8);
    if(flen < 28u+plen) return;
    if( (crc32_buf(0xFFFFFFFFu,f,28+plen-4)^0xFFFFFFFFu) != rd32(f+28+plen-4) ) return;
@@ -160,7 +274,7 @@
    u8 type=f[6];
    u32 seq=rd32(f+12), off=rd32(f+16);
    const u8* pl=f+24;
-@@ -559,6 +665,7 @@
+@@ -559,6 +779,7 @@
      u8* p=reply_head(8,seq,off,0,4); wr32(p,0); send_frame(28+4); return;
    }
    if(type==9){ /* WRITE_BEGIN -> startSector 0 */
@@ -168,7 +282,7 @@
  #if ANZEIGE && HALTBILD
      /* Switch to "writing" right away, otherwise the "done" from the dump stays
         on screen until the first sector on a 1 MB boundary. */
-@@ -598,6 +705,7 @@
+@@ -598,6 +819,7 @@
      send_frame(28+8); return;
    }
    if(type==12){ /* WRITE_FINISH */
@@ -176,7 +290,7 @@
  #if ANZEIGE && HALTBILD
      draw_live(st_fertig, 1, 1);
  #endif
-@@ -613,7 +721,82 @@
+@@ -613,7 +835,83 @@
      u8* p=reply_head(15,seq,off,ok?0:1,4); wr32(p, REG(0x45000304u));
      send_frame(28+4); return;
    }
@@ -196,6 +310,7 @@
 +#if ANZEIGE && HALTBILD
 +    draw_live(st_neustart, 1, 1);
 +#endif
++    back_to_firmware();
 +    sleep_out();
 +  }
 +  if(type==18){ /* SPEED (Tama app): the line's divider after the answer; 3 to 26 */
@@ -259,7 +374,7 @@
      u8* p=reply_head(3,seq,off,0,0); send_frame(28+0); return;
    }
  }
-@@ -622,7 +805,7 @@
+@@ -622,7 +920,7 @@
    u32 w=0;
    for(;;){
      int b=getb();
@@ -268,7 +383,7 @@
      else { if(w<8000u) rxac[w++]=(u8)b; else w=0; }   /* RXACC 8 KB */
    }
  }
-@@ -718,12 +901,14 @@
+@@ -718,12 +1016,14 @@
  
  void Reset_Handler(void){
    wdt_off();

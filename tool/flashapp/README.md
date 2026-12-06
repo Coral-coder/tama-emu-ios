@@ -29,3 +29,18 @@ Build (clang, ld.lld, llvm-objcopy, Python with Pillow; the unpatched source giv
 file byte for byte):
 
     sh tool/flashapp/build.sh
+
+## Leaving the flash app: back to the game
+
+A reset asked of the core (AIRCR, SYSRESETREQ) keeps the program RAM and starts what is in it.
+With the flash app in there, that is the flash app again: the "restart" (command 16), the
+key-hold exit and the fallback of the sleep exit all came back to the flash screen on a real toy.
+
+Now the app puts the game's first program back first, as the chip's loader does at power-on:
+the 64 KB the load table at flash 0 names, decrypted in software when the table says they are
+encrypted (AES-256 over reversed blocks, the chain anew every 4 KB, device key 5AAF34FB),
+checked against the table's CRC-32, then copied over the program RAM from the work RAM and the
+reset asked. When the sum does not match, nothing of this is done and the older ways follow.
+
+Checked: the decryption against four dumps on the host (sum matches each table); in the emulator
+commands 16 and 17 sent to the app end in the running game. Not yet on a real toy.
