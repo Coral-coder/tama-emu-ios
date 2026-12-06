@@ -20,6 +20,8 @@
 #include <Preferences.h>
 #include <Update.h>
 #include <WiFi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/stream_buffer.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 
@@ -194,10 +196,28 @@ class ServerEvents : public BLEServerCallbacks {
   }
 };
 
+// What the app sends over Bluetooth comes in pieces of a couple of hundred bytes with pauses
+// between them. A toy that waits for a packet of 4 KB (a playdate) takes a pause in the middle
+// for its end. So the pieces are gathered and go onto the toy's line in one run once nothing
+// more has come for a moment (or the buffer fills): the toy sees what a wire would bring.
+StreamBufferHandle_t bleIn = nullptr;
+volatile uint32_t bleInAt = 0;
+void bleToToy() {
+  if (!bleIn) return;
+  size_t n = xStreamBufferBytesAvailable(bleIn);
+  if (!n || (millis() - bleInAt < 25 && n < 6000)) return;
+  static uint8_t b[1024];
+  while ((n = xStreamBufferReceive(bleIn, b, sizeof(b), 0)) > 0) Toy.write(b, n);
+}
+
 class RxEvents : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
+    // into a buffer, not onto the toy's line at once: see bleToToy()
     String v = c->getValue();
-    if (v.length()) Toy.write((const uint8_t *)v.c_str(), v.length());
+    if (v.length() && bleIn) {
+      xStreamBufferSend(bleIn, v.c_str(), v.length(), pdMS_TO_TICKS(200));
+      bleInAt = millis();
+    }
     bytesOut += v.length();
   }
 };
@@ -634,6 +654,7 @@ void setup() {
   // an idle UART line is high: without this an open or loose RX wire reads as a stream of noise
   gpio_pullup_en((gpio_num_t)PIN_RX);
 
+  bleIn = xStreamBufferCreate(8192, 1);
   BLEDevice::init(S.name.c_str());
   // 247, not the 517 a phone would grant: with the pacing below that is about 25 KB/s, what a
   // phone takes. At 517 (firmware 2.4 to 2.8) the same pacing sent twice that, packets were
@@ -709,6 +730,7 @@ void loop() {
     }
   }
 #endif
+  bleToToy();
   peerTry();
   if (server.hasClient()) {
     if (client) client.stop();

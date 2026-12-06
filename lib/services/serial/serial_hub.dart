@@ -58,12 +58,20 @@ class SerialHub extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> write(Uint8List d) async {
-    final t = transport;
-    if (t == null) return;
-    txBytes += d.length;
-    _addLog(true, d);
-    await t.write(d);
+  /// One write after the other: a transport that sends in pieces (Bluetooth) would mix the
+  /// pieces of two writes that run at the same time.
+  Future<void> _writes = Future<void>.value();
+
+  Future<void> write(Uint8List d) {
+    final done = _writes.then((_) async {
+      final t = transport;
+      if (t == null) return;
+      txBytes += d.length;
+      _addLog(true, d);
+      await t.write(d);
+    });
+    _writes = done.catchError((Object _) {});
+    return done;
   }
 
   Future<void> writeText(String s) => write(Uint8List.fromList(utf8.encode(s)));
