@@ -15,7 +15,9 @@ class FastLink {
     await _set(hub, paradiseBaud);
   }
 
-  static bool _can(SerialHub hub) => (hub.transport?.canSetBaud ?? false) || Dongle.instance.connected;
+  // not over Bluetooth: that carries about 25 KB/s, less than the line's 460800 baud already brings,
+  // and a faster line only overruns the bridge
+  static bool _can(SerialHub hub) => hub.transport?.kind != 'BLE' && ((hub.transport?.canSetBaud ?? false) || Dongle.instance.connected);
 
   static Future<void> _set(SerialHub hub, int baud) async {
     try {

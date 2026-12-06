@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../services/icom.dart';
 import '../emu/rom_info.dart';
 import '../paramix/edition.dart' show edition;
 import '../paramix/emergency.dart' show paraLabPort;
@@ -51,6 +52,7 @@ class _ChipProgrammerState extends State<ChipProgrammerScreen> {
     super.initState();
     _preset = (app.prefs.getInt('chipPreset') ?? 0).clamp(0, _presets.length - 1);
     _fill();
+    ICom.instance.holdOff(3600); // this page talks to the programmer, not to a toy's adapter
     app.serial.addListener(_changed);
     _refreshUsb();
     _poll = Timer.periodic(const Duration(seconds: 3), (_) {
@@ -60,6 +62,7 @@ class _ChipProgrammerState extends State<ChipProgrammerScreen> {
 
   @override
   void dispose() {
+    ICom.instance.holdOff(0);
     _poll?.cancel();
     app.serial.removeListener(_changed);
     _prog?.close();

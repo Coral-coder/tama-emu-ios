@@ -1,3 +1,4 @@
+import 'services/icom.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'services/app_state.dart';
@@ -65,6 +66,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     app.toRoot = () => _nav.currentState?.popUntil((r) => r.isFirst);
     NativeBridge.onOpened = (g) => app.openFromCall(g);
     NativeBridge.watchOpened();
+    ICom.instance.start(); // the adapter's cable is looked for by itself
     // Android: a newer release on GitHub is offered once the app is up
     if (Updater.instance.supported) {
       Future<void>.delayed(const Duration(seconds: 4), () {
@@ -86,8 +88,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
         app.onBackground();
+        ICom.instance.stop();
       case AppLifecycleState.resumed:
         app.onForeground();
+        ICom.instance.start();
         NativeBridge.takeOpened();
         // back after a while: look for an update again (at most every 6 hours)
         if (Updater.instance.supported && DateTime.now().difference(_lastCheck).inHours >= 6) {

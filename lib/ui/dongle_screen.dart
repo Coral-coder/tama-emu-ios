@@ -118,14 +118,16 @@ class _DongleScreenState extends State<DongleScreen> {
     final messenger = ScaffoldMessenger.of(context);
     // an ESP32-S3 has two firmwares: the bridge, and the bridge that is a USB network adapter too
     var usbNet = false;
-    if ('${d.state['chip']}' == 'ESP32-S3') {
+    if (d.state['net'] == true) {
+      usbNet = true; // a tama-iCOM stays one
+    } else if ('${d.state['chip']}' == 'ESP32-S3') {
       final pick = await showDialog<bool>(
         context: context,
         builder: (c) => SimpleDialog(title: const Text('Which firmware?'), children: [
           SimpleDialogOption(onPressed: () => Navigator.pop(c, false), child: const Text('Bridge (Bluetooth and Wi-Fi)')),
           SimpleDialogOption(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('Bridge that is a USB network adapter too\nIts USB port into the phone; in the app connect to 192.168.7.1, port 23. New, not yet tried on a phone.')),
+              child: const Text('tama-iCOM: the bridge that is a USB network adapter too\nIts USB port into the phone and the app finds it by itself.')),
         ]),
       );
       if (pick == null) return;

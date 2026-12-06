@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/icom.dart';
 import '../services/native.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -47,6 +48,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
   @override
   void initState() {
     super.initState();
+    ICom.instance.holdOff(600); // here the connection is chosen by hand
     _host.text = AppState.instance.prefs.getString('tcpHost') ?? _host.text;
     _port.text = AppState.instance.prefs.getString('tcpPort') ?? _port.text;
     if (UsbTransport.supported) _refreshUsb();
@@ -54,6 +56,7 @@ class _HardwareScreenState extends State<HardwareScreen> {
 
   @override
   void dispose() {
+    ICom.instance.holdOff(hub.connected ? 0 : 20);
     _scanSub?.cancel();
     FlutterBluePlus.stopScan();
     super.dispose();

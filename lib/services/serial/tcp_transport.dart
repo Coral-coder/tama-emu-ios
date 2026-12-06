@@ -20,8 +20,8 @@ class TcpTransport extends SerialTransport {
   @override
   Stream<Uint8List> get input => _in.stream;
 
-  static Future<TcpTransport> connect(String host, int port) async {
-    final s = await Socket.connect(host, port, timeout: const Duration(seconds: 8));
+  static Future<TcpTransport> connect(String host, int port, {Duration timeout = const Duration(seconds: 8)}) async {
+    final s = await Socket.connect(host, port, timeout: timeout);
     s.setOption(SocketOption.tcpNoDelay, true);
     final t = TcpTransport._(host, port, s);
     s.listen((d) => t._in.add(d), onDone: () => t._in.close(), onError: (_) => t._in.close());

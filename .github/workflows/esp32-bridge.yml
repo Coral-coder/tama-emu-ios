@@ -149,7 +149,7 @@ jobs:
           json.dump(m("Tama chip programmer", [("ESP32", "tama-bridge-chipprog-esp32.bin"), ("ESP32-C3", "tama-bridge-chipprog-esp32c3.bin"),
                                                ("ESP32-S3", "tama-bridge-chipprog-esp32s3.bin"), ("ESP32-C6", "tama-bridge-chipprog-esp32c6.bin")]),
                     open("site/manifest-chip.json", "w"), indent=1)
-          json.dump(m("Tama Bridge (USB network adapter)", [("ESP32-S3", "tama-bridge-usbnet-esp32s3.bin")]), open("site/manifest-usbnet.json", "w"), indent=1)
+          json.dump(m("tama-iCOM", [("ESP32-S3", "tama-bridge-usbnet-esp32s3.bin")]), open("site/manifest-usbnet.json", "w"), indent=1)
           json.dump(m("Tama Bridge (Heltec V3)", [("ESP32-S3", "tama-bridge-heltec-v3.bin")]), open("site/manifest-heltec-v3.json", "w"), indent=1)
           json.dump(m("Tama Bridge (Heltec V4)", [("ESP32-S3", "tama-bridge-heltec-v4.bin")]), open("site/manifest-heltec-v4.json", "w"), indent=1)
           json.dump(m("Tama Bridge (T-LoRa V1.6.1)", [("ESP32", "tama-bridge-tlora-v161.bin")]), open("site/manifest-tlora-v161.json", "w"), indent=1)

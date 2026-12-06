@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/icom.dart';
 import '../emu/rom_info.dart';
 import '../paradise/paradise_core.dart';
 import '../paramix/bytes.dart';
@@ -57,8 +58,13 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
     _loadKept();
     _refreshUsb();
     _usbPoll = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!app.serial.connected && !_busy) _refreshUsb();
+      if (!app.serial.connected && !_busy) {
+        _refreshUsb();
+        ICom.instance.find(); // cable first, then Bluetooth: nothing to tap
+      }
     });
+    ICom.instance.addListener(_changed);
+    ICom.instance.find();
   }
 
   // a USB adapter plugged into the phone: found and opened from here (Android asks for the
@@ -96,6 +102,7 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
   @override
   void dispose() {
     _usbPoll?.cancel();
+    ICom.instance.removeListener(_changed);
     app.serial.removeListener(_changed);
     _link?.dispose();
     super.dispose();
@@ -202,7 +209,8 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
 
   Future<void> _switch(RomEntry next) async {
     if (_busy) return;
-    if (!app.serial.connected) {
+    if (!app.serial.connected && !await ICom.instance.find()) {
+      if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HardwareScreen()));
       return;
     }
@@ -319,9 +327,11 @@ class _QuickSwitchState extends State<QuickSwitchScreen> {
         Card(
           child: ListTile(
             leading: Icon(t != null ? Icons.usb : Icons.usb_off, color: t != null ? Colors.greenAccent : Colors.white38),
-            title: Text(t == null ? 'No dongle connected' : 'Dongle: ${t.label}'),
+            title: Text(t == null ? (ICom.instance.looking ? 'Looking for the adapter …' : 'No adapter connected') : 'Adapter: ${t.label}'),
             subtitle: Text(t == null
-                ? (UsbTransport.supported && _usb.isEmpty ? 'No USB adapter seen on this phone. Plug it in (OTG), or tap for Bluetooth and Wi-Fi.' : 'Tap to connect it.')
+                ? ICom.instance.note.isNotEmpty
+                    ? '${ICom.instance.note}\nIt is looked for by itself: its cable first, then Bluetooth. Tap to choose by hand.'
+                    : (UsbTransport.supported && _usb.isEmpty ? 'No USB adapter seen on this phone. Plug it in (OTG), or tap for Bluetooth and Wi-Fi.' : 'Tap to connect it.')
                 : 'Put the toy on its download screen (or leave it on the flash screen if it is there), then tap a game.'),
             onTap: t == null ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HardwareScreen())) : null,
           ),

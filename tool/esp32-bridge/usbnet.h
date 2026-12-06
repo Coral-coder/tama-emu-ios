@@ -58,7 +58,7 @@ static void usbNetFree(void *h, void *buffer) { free(buffer); }
 
 // ---- the interface in the device's description ----
 static uint16_t usbNetDescriptor(uint8_t *dst, uint8_t *itf) {
-  uint8_t name = tinyusb_add_string_descriptor("Tama Bridge network");
+  uint8_t name = tinyusb_add_string_descriptor("tama-iCOM");
   uint8_t mac = tinyusb_add_string_descriptor(usbMacText);
   uint8_t notif = tinyusb_get_free_in_endpoint();
   uint8_t data = tinyusb_get_free_duplex_endpoint();

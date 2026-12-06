@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../services/icom.dart';
 import '../services/native.dart';
 import 'dart:async';
 
@@ -54,13 +55,19 @@ class _DeviceScreenState extends State<DeviceScreen> {
     if (_withSave) _keepSaves = false;
     _refreshUsb();
     _usbPoll = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!hub.connected) _refreshUsb();
+      if (!hub.connected) {
+        _refreshUsb();
+        if (!_busy) ICom.instance.find(); // cable first, then Bluetooth: nothing to tap
+      }
     });
     hub.addListener(_hubChanged);
+    ICom.instance.addListener(_hubChanged);
+    ICom.instance.find();
   }
 
   @override
   void dispose() {
+    ICom.instance.removeListener(_hubChanged);
     _usbPoll?.cancel();
     hub.removeListener(_hubChanged);
     _link?.dispose();
@@ -292,9 +299,9 @@ class _DeviceScreenState extends State<DeviceScreen> {
               leading: Icon(t != null ? Icons.usb : Icons.usb_off, color: t != null ? Colors.greenAccent : Colors.white38),
               title: Text(t == null ? 'No adapter connected' : '${t.kind}: ${t.label}'),
               subtitle: Text(t == null
-                  ? (UsbTransport.supported ? 'Plug the adapter in through USB OTG; it connects by itself' : 'This phone has no USB serial access; use the connections page')
+                  ? (ICom.instance.note.isNotEmpty ? '${ICom.instance.note}\nLooked for by itself: its cable first, then Bluetooth.' : UsbTransport.supported ? 'Plug the adapter in; it connects by itself' : 'The adapter is looked for by itself: its cable first, then Bluetooth')
                   : 'rx ${hub.rxBytes} · tx ${hub.txBytes} bytes'),
-              trailing: t != null ? IconButton(icon: const Icon(Icons.close), onPressed: hub.disconnect) : null,
+              trailing: t != null ? IconButton(icon: const Icon(Icons.close), onPressed: () { ICom.instance.holdOff(); hub.disconnect(); }) : null,
             ),
             if (t == null)
               for (final a in _usb)

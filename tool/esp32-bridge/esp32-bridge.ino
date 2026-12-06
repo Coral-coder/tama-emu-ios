@@ -37,7 +37,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.8"
+#define FW_VERSION "2.9"
 #ifdef CHIP_PROG
 #define CHIP_NOTE " with the chip programmer"
 #else
@@ -120,7 +120,11 @@ volatile bool otaFailed = false;
 
 // ---- settings (kept on the board) -------------------------------------------------------------
 struct Settings {
+#ifdef USB_NET
+  String name = "tama-iCOM";  // the adapter that is a USB network card too
+#else
   String name = "Tama Bridge";
+#endif
   uint32_t baud = 460800;
   uint8_t wifiMode = 1;  // 0 off, 1 its own network, 2 join a network
   String apPass = "tamagotchi";
@@ -133,6 +137,9 @@ Preferences prefs;
 void loadSettings() {
   prefs.begin("tama", true);
   S.name = prefs.getString("name", S.name);
+#ifdef USB_NET
+  if (S.name == "Tama Bridge") S.name = "tama-iCOM";  // a board that was a plain bridge before
+#endif
   S.baud = prefs.getUInt("baud", S.baud);
   S.wifiMode = prefs.getUChar("wifi", S.wifiMode);
   S.apPass = prefs.getString("appass", S.apPass);
@@ -223,7 +230,7 @@ class CfgEvents : public BLECharacteristicCallbacks {
 void notifyChunks(BLECharacteristic *c, const uint8_t *d, size_t n) {
   // the packet size the phone agreed to
   uint16_t mtu = srv ? srv->getPeerMTU(srv->getConnId()) : 23;
-  payload = mtu > 23 ? mtu - 3 : 20;
+  payload = mtu > 23 ? min((int)mtu - 3, 244) : 20;
   for (size_t o = 0; o < n; o += payload) {
     size_t k = min((size_t)payload, n - o);
     c->setValue((uint8_t *)d + o, k);
@@ -486,6 +493,9 @@ void sendState() {
   doc["v"] = FW_VERSION;
   doc["chip"] = CHIP;
   doc["ota"] = true;  // can be updated from the app
+#ifdef USB_NET
+  doc["net"] = true;  // the build that is a USB network card too (tama-iCOM): updates stay on it
+#endif
   doc["mac"] = BLEDevice::getAddress().toString().c_str();
   doc["name"] = S.name;
   doc["baud"] = S.baud;
@@ -625,7 +635,10 @@ void setup() {
   gpio_pullup_en((gpio_num_t)PIN_RX);
 
   BLEDevice::init(S.name.c_str());
-  BLEDevice::setMTU(517);  // as large as a phone grants: fewer, fuller packets
+  // 247, not the 517 a phone would grant: with the pacing below that is about 25 KB/s, what a
+  // phone takes. At 517 (firmware 2.4 to 2.8) the same pacing sent twice that, packets were
+  // dropped and the answers of the toy arrived with holes: the link to the toy kept failing.
+  BLEDevice::setMTU(247);
   srv = BLEDevice::createServer();
   srv->setCallbacks(new ServerEvents());
   BLEService *nus = srv->createService(NUS_SERVICE);
