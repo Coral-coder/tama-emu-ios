@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../paradise/unit_link.dart';
 import '../paradise/paradise_core.dart';
 import '../paradise/paradise_machine.dart';
 import '../services/app_state.dart';
@@ -321,6 +322,29 @@ class _ParadiseViewState extends State<ParadiseView> {
     onUp: () => t.release(pin),
   );
 
+  /// What the game and the real toy said to each other, to copy out when a playdate stops.
+  void _showTrace(UnitLink l) {
+    showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Link to the toy: what was said'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(reverse: true, child: SelectableText(l.report, style: const TextStyle(fontFamily: 'monospace', fontSize: 11))),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: l.report));
+                Navigator.pop(c);
+              },
+              child: const Text('Copy all')),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppState.instance;
@@ -549,14 +573,17 @@ class _ParadiseViewState extends State<ParadiseView> {
                                   const SizedBox(height: 6),
                                   SizedBox(
                                     width: dial,
+                                    child: GestureDetector(
+                                    onTap: app.link is UnitLink ? () => _showTrace(app.link as UnitLink) : null,
                                     child: Text(
                                     app.link != null
-                                        ? app.link!.status
+                                        ? (app.link is UnitLink ? '${app.link!.status}\nTap for what was said' : app.link!.status)
                                         : m.error ?? (m.typing ? 'Typing … ${(m.typingProgress * 100).round()} %' : (m.running ? '${(m.load * 100).round()} % speed' : 'Paused')),
                                     textAlign: TextAlign.center,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(color: m.error != null ? Colors.redAccent : th.onShell.withValues(alpha: 0.6), fontSize: 11),
+                                  ),
                                   ),
                                   ),
                                 ],

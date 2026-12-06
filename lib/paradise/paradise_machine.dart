@@ -94,7 +94,7 @@ class ParadiseMachine extends ChangeNotifier {
     final h = _h;
     if (_timer == null || h == null) return;
     if (!h.running) return;
-    if (!_bg) {
+    if (!_slow) {
       _nextMs = h.sleeping && link == null ? 100 : 16;
       _plan(this, 0);
     } else {
@@ -122,7 +122,7 @@ class ParadiseMachine extends ChangeNotifier {
 
   /// A key or the dial: on screen the console answers at once, also from its slow sleeping pace.
   void _kick() {
-    if (_timer != null && !_bg && _nextMs > 16) {
+    if (_timer != null && !_slow && _nextMs > 16) {
       _nextMs = 16;
       _schedule(Duration.zero);
     }
@@ -147,7 +147,7 @@ class ParadiseMachine extends ChangeNotifier {
     // The phone held the app (suspended, or a long stall): the console's clock chip kept counting.
     // (a background tick that waited for the alarm is run, not jumped: the core skips the parked
     // time itself and rings the alarm on the second)
-    if (dt > (_bg && _nextMs > 1000 ? 65 : 2)) {
+    if (dt > (_slow && _nextMs > 1000 ? 65 : 2)) {
       h.advance(dt.floor());
       dt -= dt.floor();
     }
@@ -160,7 +160,7 @@ class ParadiseMachine extends ChangeNotifier {
     // console's clock skips it, as the toy's clock chip keeps counting while it sleeps.
     // (in the background a sleeping console runs whole minutes in one go: it is parked, the core
     // skips straight to its alarm, so that costs next to nothing)
-    final cap = (_bg ? (_nextMs > 1000 ? 61.0 : 1.5) : 0.25) * cps * speed;
+    final cap = (_slow ? (_nextMs > 1000 ? 61.0 : 1.5) : 0.25) * cps * speed;
     if (_due > cap) {
       _skipped += (_due - cap) / cps;
       _due = cap;
@@ -173,7 +173,7 @@ class ParadiseMachine extends ChangeNotifier {
     final want = _due.floor();
     // what the core ran beyond what was asked (it finishes its slice) is owed by the next ticks:
     // dropping it made an awake console run ahead of the clock
-    final done = want > 0 ? h.run(want, _bg ? 30 : 12) : 0;
+    final done = want > 0 ? h.run(want, _slow ? 30 : 12) : 0;
     _due -= done;
     if (dt > 0) load = load * 0.9 + 0.1 * (done / (cps * speed * dt)).clamp(0, 1);
     // in the background the screen is still read, once a second: the game cards show it live
@@ -202,6 +202,10 @@ class ParadiseMachine extends ChangeNotifier {
   /// In the background nothing is drawn and the console is run once a second: while it sleeps
   /// (most of the time) the core skips ahead to its next alarm, so little battery goes by.
   bool _bg = false;
+
+  /// Run rarely, as a game that is not on screen is: never while it is linked to a real toy,
+  /// whose waits are in real time (a game ticking once a second lost the playdate halfway).
+  bool get _slow => _bg && !(link?.realTime ?? false);
   int _shotUs = 0;
   double _skipped = 0; // seconds the clock still owes (time that could not be run)
   bool get background => _bg;
@@ -447,13 +451,15 @@ class ParadiseMachine extends ChangeNotifier {
 
 /// A wire on the console's link port.
 abstract class ParadiseLink {
+  /// The other side lives in real time (a real toy): the game must keep its pace whatever is on screen.
+  bool get realTime => false;
   void pump();
   String get status;
   Future<void> close();
 }
 
 /// Two games of the app, link port to link port (as two units held together).
-class TwinLink implements ParadiseLink {
+class TwinLink extends ParadiseLink {
   TwinLink(this.a, this.b) {
     a.linkClear();
     b.linkClear();

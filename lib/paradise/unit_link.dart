@@ -14,7 +14,7 @@ import 'paradise_machine.dart';
 /// so its own packets leave in pieces as well. Both are put together again here: what arrives
 /// is handed to the game once the line has been quiet for a moment, and what the game sends
 /// goes out once it has stopped sending, in one write.
-class UnitLink implements ParadiseLink {
+class UnitLink extends ParadiseLink {
   UnitLink(this.m, this.hub) {
     m.linkClear();
     m.link = this;
@@ -29,6 +29,28 @@ class UnitLink implements ParadiseLink {
   StreamSubscription<Uint8List>? _sub;
   int tx = 0, rx = 0;
   double _speed = 1;
+
+  @override
+  bool get realTime => true;
+
+  // What the two say to each other, for finding where a playdate stops: lines as they are
+  // (PKT n, ACK, CAN ...), data as its length, each with the time since the one before.
+  final List<String> trace = [];
+  DateTime _traceAt = DateTime.now();
+  void _note(bool fromToy, Uint8List d) {
+    final now = DateTime.now();
+    final ms = now.difference(_traceAt).inMilliseconds;
+    _traceAt = now;
+    var text = '${d.length} bytes';
+    if (d.length <= 40 && d.isNotEmpty && d.last == 0x0A && d.every((b) => b == 0x0D || b == 0x0A || (b >= 0x20 && b < 0x7F))) {
+      text = String.fromCharCodes(d).trim();
+    }
+    trace.add('${ms.toString().padLeft(5)} ms  ${fromToy ? 'toy  →' : 'game →'} $text');
+    if (trace.length > 400) trace.removeRange(0, 100);
+  }
+
+  /// The trace as text, with what the connection is.
+  String get report => 'Link to a real toy over ${hub.transport?.kind ?? '?'} (${hub.transport?.label ?? 'closed'}), → $tx bytes, ← $rx bytes\n${trace.join('\n')}';
 
   // from the toy
   final BytesBuilder _in = BytesBuilder(copy: false);
@@ -60,7 +82,9 @@ class UnitLink implements ParadiseLink {
     _inQuiet?.cancel();
     _inSince = null;
     if (_in.isEmpty) return;
-    m.linkGive(_in.takeBytes());
+    final all = _in.takeBytes();
+    _note(true, all);
+    m.linkGive(all);
   }
 
   @override
@@ -81,6 +105,7 @@ class UnitLink implements ParadiseLink {
     final all = _out.takeBytes();
     _outIdle = 0;
     tx += all.length;
+    _note(false, all);
     unawaited(hub.write(all));
   }
 
