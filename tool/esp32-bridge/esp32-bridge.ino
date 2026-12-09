@@ -40,7 +40,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.9"
+#define FW_VERSION "2.10"
 #ifdef CHIP_PROG
 #define CHIP_NOTE " with the chip programmer"
 #else
@@ -120,6 +120,7 @@ HardwareSerial Toy(1);
 volatile bool otaOn = false;
 volatile uint32_t otaGot = 0, otaSize = 0;
 volatile bool otaFailed = false;
+volatile bool otaByCable = false;  // the image comes over the USB cable (tama-iCOM), not Bluetooth
 
 // After an update the new firmware starts "on trial": the core would accept it at once, but here
 // it is accepted only once it has run for a while with Bluetooth up (or the app has connected to
@@ -270,7 +271,7 @@ class RxEvents : public BLECharacteristicCallbacks {
 
 class OtaEvents : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
-    if (!otaOn || otaFailed) return;
+    if (!otaOn || otaFailed || otaByCable) return;
     size_t n = c->getLength();
     if (n == 0) return;
     if (Update.write(c->getData(), n) != n) {
@@ -399,10 +400,127 @@ void chipToTcp(const uint8_t *d, size_t n) {
 #endif
 WiFiClient client;
 
+#ifdef USB_NET
+// ---- update over the USB cable (tama-iCOM) ----------------------------------------------------
+// Far faster than Bluetooth and not hurt when Bluetooth drops. The app connects to 192.168.7.1
+// port 2326, sends one line {"size":n,"md5":"..."}, waits for {"ota":"ready"}, sends the image
+// and gets {"ota":"done"} (the bridge then restarts on it) or {"ota":"error","msg":"..."}. Taken
+// only from the cable (192.168.7.x), never from Wi-Fi. The same checks as over Bluetooth: the
+// size and the MD5, and the old firmware comes back if the new one does not start properly.
+const uint16_t CABLE_OTA_PORT = 2326;
+#ifdef HAS_SCREEN
+void screenDraw();
+#endif
+WiFiServer cableOta(CABLE_OTA_PORT);
+
+void cableOtaAnswer(WiFiClient &c, const char *state, const char *msg = nullptr) {
+  JsonDocument d;
+  d["ota"] = state;
+  d["got"] = (uint32_t)otaGot;
+  if (msg) d["msg"] = msg;
+  serializeJson(d, c);
+  c.print('\n');
+  c.flush();
+}
+
+void cableOtaPoll() {
+  if (!cableOta.hasClient()) return;
+  WiFiClient c = cableOta.available();
+  IPAddress from = c.remoteIP();
+  if (from.type() != IPv4 || from[0] != 192 || from[1] != 168 || from[2] != 7) {
+    c.stop();  // not from the cable
+    return;
+  }
+  c.setNoDelay(true);
+  if (otaOn) {
+    cableOtaAnswer(c, "error", "an update is already coming in");
+    c.stop();
+    return;
+  }
+  // the first line: size and MD5
+  String line;
+  uint32_t until = millis() + 5000;
+  while (c.connected() && millis() < until && line.length() < 200) {
+    if (!c.available()) {
+      delay(2);
+      continue;
+    }
+    int ch = c.read();
+    if (ch == '\n') break;
+    if (ch >= 0) line += (char)ch;
+  }
+  JsonDocument in;
+  uint32_t size = 0;
+  if (!deserializeJson(in, line)) size = in["size"] | 0;
+  const char *md5 = in["md5"] | "";
+  otaGot = 0;
+  if (size == 0 || !Update.begin(size)) {
+    cableOtaAnswer(c, "error", size == 0 ? "no size" : Update.errorString());
+    c.stop();
+    return;
+  }
+  if (strlen(md5) == 32) Update.setMD5(md5);
+  otaFailed = false;
+  otaSize = size;
+  otaByCable = true;
+  otaOn = true;
+  cableOtaAnswer(c, "ready");
+  static uint8_t b[4096];
+  uint32_t last = millis(), drawn = 0;
+  while (otaGot < otaSize) {
+    int k = c.available();
+    if (k > 0) {
+      k = c.read(b, min((uint32_t)k, min((uint32_t)sizeof(b), otaSize - otaGot)));
+      if (k <= 0) break;
+      if (Update.write(b, k) != (size_t)k) {
+        otaFailed = true;
+        break;
+      }
+      otaGot += k;
+      last = millis();
+#ifdef HAS_SCREEN
+      if (millis() - drawn > 250) {
+        drawn = millis();
+        screenDraw();
+      }
+#endif
+    } else {
+      if (!c.connected() || millis() - last > 10000) break;  // the cable went, or nothing for 10 s
+      delay(1);
+    }
+  }
+  bool ok = !otaFailed && otaGot == otaSize && Update.end(true);
+  String msg = ok ? "" : (otaFailed ? Update.errorString() : (otaGot != otaSize ? "incomplete" : Update.errorString()));
+  if (!ok) Update.abort();
+  otaOn = false;
+  otaByCable = false;
+  cableOtaAnswer(c, ok ? "done" : "error", ok ? nullptr : msg.c_str());
+  delay(100);
+  c.stop();
+  if (ok) restartNow(500);
+}
+#endif
+
+void startServers() {
+  server.begin();
+  server.setNoDelay(true);
+#ifdef CHIP_PROG
+  chipServer.begin();
+#endif
+#ifdef USB_NET
+  cableOta.begin();
+#endif
+}
+
 void startWifi() {
   WiFi.disconnect(true);
   if (S.wifiMode == 0) {
     WiFi.mode(WIFI_OFF);
+#ifdef USB_NET
+    // the cable is a network too: it needs the network stack and the ports with Wi-Fi off
+    Network.begin();
+    startServers();
+#endif
     return;
   }
   if (S.wifiMode == 2 && S.ssid.length()) {
@@ -413,11 +531,7 @@ void startWifi() {
     WiFi.mode(WIFI_AP);
     WiFi.softAP("Tama-Bridge", S.apPass.length() >= 8 ? S.apPass.c_str() : "tamagotchi");
   }
-  server.begin();
-#ifdef CHIP_PROG
-  chipServer.begin();
-#endif
-  server.setNoDelay(true);
+  startServers();
   MDNS.begin("tama-bridge");
   MDNS.addService("tama", "tcp", 23);
 }
@@ -778,6 +892,9 @@ void loop() {
   }
 #endif
   bleToToy();
+#ifdef USB_NET
+  cableOtaPoll();
+#endif
   peerTry();
   if (server.hasClient()) {
     if (client) client.stop();

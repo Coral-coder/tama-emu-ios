@@ -145,7 +145,7 @@ class _DongleScreenState extends State<DongleScreen> {
       builder: (c) => AlertDialog(
         title: Text(same ? 'Firmware ${fw.version} is on the bridge' : 'Firmware ${fw.version} is ready'),
         content: Text('${same ? 'The newest build is ${fw.version} (build ${fw.build}); you can send it again. ' : 'The bridge has ${d.firmware}. '}'
-            '${(fw.size / 1024).round()} KB over Bluetooth, a few minutes. Keep the bridge powered and the phone near; '
+            '${(fw.size / 1024).round()} KB ${d.state['net'] == true ? 'over the USB cable when it is plugged into this phone (firmware 2.10 or later), else over Bluetooth, a few minutes' : 'over Bluetooth, a few minutes'}. Keep the bridge powered and the phone near; '
             'if it stops, the bridge keeps its old firmware.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Later')),

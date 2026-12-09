@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
+import 'icom.dart';
 import 'serial/ble_transport.dart';
 import 'serial/serial_hub.dart';
 
@@ -206,6 +207,66 @@ class Dongle extends ChangeNotifier {
     return c.future.timeout(wait, onTimeout: () => {'ota': 'error', 'msg': 'the bridge did not answer'});
   }
 
+  // ---- firmware update over the USB cable (tama-iCOM, firmware 2.10 or later) ----
+  static const _cableOtaPort = 2326;
+
+  /// The bridge's update port on the cable, when it is a tama-iCOM plugged into this phone.
+  Future<Socket?> _cableSocket() async {
+    if (state['net'] != true) return null;
+    try {
+      final s = await Socket.connect(ICom.cableHost, _cableOtaPort, timeout: const Duration(milliseconds: 800));
+      s.setOption(SocketOption.tcpNoDelay, true);
+      return s;
+    } catch (_) {
+      return null; // not plugged in, or a firmware before 2.10: Bluetooth then
+    }
+  }
+
+  /// One line {"size","md5"}, the answer "ready", the image, the answer "done" (the bridge then
+  /// restarts on the new firmware) or "error".
+  Future<String?> _sendByCable(Socket s, Uint8List img) async {
+    final lines = StreamController<Map<String, dynamic>>();
+    final sub = s.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter()).listen((l) {
+      try {
+        lines.add(Map<String, dynamic>.from(jsonDecode(l) as Map));
+      } catch (_) {}
+    }, onDone: lines.close, onError: (_) => lines.close());
+    final replies = StreamIterator(lines.stream);
+    Future<Map<String, dynamic>> next(Duration wait) async {
+      try {
+        if (await replies.moveNext().timeout(wait)) return replies.current;
+      } catch (_) {}
+      return {'ota': 'error', 'msg': 'the bridge did not answer'};
+    }
+
+    try {
+      updateNote = 'Sending over the USB cable … keep it plugged in';
+      notifyListeners();
+      s.add(utf8.encode('${jsonEncode({'size': img.length, 'md5': crypto.md5.convert(img).toString()})}\n'));
+      await s.flush();
+      final ready = await next(const Duration(seconds: 10));
+      if (ready['ota'] != 'ready') return 'The bridge refused the update: ${ready['msg'] ?? ready['ota']}';
+      const chunk = 16384;
+      for (var i = 0; i < img.length; i += chunk) {
+        s.add(Uint8List.sublistView(img, i, (i + chunk).clamp(0, img.length)));
+        await s.flush();
+        updateProgress = (i + chunk).clamp(0, img.length) / img.length;
+        notifyListeners();
+      }
+      updateNote = 'Checking …';
+      notifyListeners();
+      final done = await next(const Duration(seconds: 30));
+      if (done['ota'] != 'done') return 'The bridge did not accept the firmware (${done['msg'] ?? 'check failed'}). It keeps its old one.';
+      return null;
+    } catch (e) {
+      return 'The update over the cable stopped: $e. The bridge keeps its old firmware.';
+    } finally {
+      await sub.cancel();
+      s.destroy();
+      if (!lines.isClosed) await lines.close();
+    }
+  }
+
   /// Downloads the firmware and sends it to the bridge, which checks it (size and MD5) and
   /// restarts on it. Null when done, else what went wrong. The bridge keeps its old firmware
   /// unless the whole image arrived intact.
@@ -228,6 +289,9 @@ class Dongle extends ChangeNotifier {
       if (img.length < 0x10000 || img[0] != 0xE9) return 'That file is not a firmware image.';
       await NativeBridge.keepAlive(true, title: 'Tama', text: 'Updating the bridge');
       await NativeBridge.keepScreenOn(true);
+      // a tama-iCOM on its cable takes it over the cable: far faster, and Bluetooth may drop
+      final cable = await _cableSocket();
+      if (cable != null) return await _sendByCable(cable, img);
       updateNote = 'Sending to the bridge … keep it powered and near';
       notifyListeners();
       final ready = await _otaAsk({
