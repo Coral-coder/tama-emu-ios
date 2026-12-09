@@ -145,7 +145,7 @@ class _DongleScreenState extends State<DongleScreen> {
       builder: (c) => AlertDialog(
         title: Text(same ? 'Firmware ${fw.version} is on the bridge' : 'Firmware ${fw.version} is ready'),
         content: Text('${same ? 'The newest build is ${fw.version} (build ${fw.build}); you can send it again. ' : 'The bridge has ${d.firmware}. '}'
-            '${(fw.size / 1024).round()} KB over Bluetooth, a few minutes. Keep the bridge powered and the phone near; '
+            '${(fw.size / 1024).round()} KB ${d.state['net'] == true ? 'over the USB cable when it is plugged into this phone (firmware 2.10 or later), else over Bluetooth, a few minutes' : 'over Bluetooth, a few minutes'}. Keep the bridge powered and the phone near; '
             'if it stops, the bridge keeps its old firmware.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Later')),
@@ -192,7 +192,7 @@ class _DongleScreenState extends State<DongleScreen> {
                 title: const Text('Update the firmware'),
                 subtitle: Text(d.canUpdate
                     ? 'Over Bluetooth, from here. Takes a few minutes.'
-                    : 'This firmware cannot take updates over Bluetooth yet: flash 2.2 or later once over USB (the web flasher), from then on it updates here.'),
+                    : 'This firmware cannot take updates over Bluetooth yet: flash it once over USB with the web flasher (a build from this source needs a partition scheme with OTA), from then on it updates here.'),
                 enabled: d.canUpdate,
                 onTap: () => _update(context),
               ),

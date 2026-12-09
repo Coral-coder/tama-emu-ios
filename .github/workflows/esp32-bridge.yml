@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
     paths: ['tool/esp32-bridge/**', '.github/workflows/esp32-bridge.yml']
+  # a pull request only builds (nothing is released or put on the web flasher)
+  pull_request:
+    paths: ['tool/esp32-bridge/**', '.github/workflows/esp32-bridge.yml']
   workflow_dispatch:
 
 permissions:
@@ -79,6 +82,7 @@ jobs:
 
   release:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -120,6 +124,7 @@ jobs:
   # The web flasher on GitHub Pages (ESP Web Tools: Chrome or Edge, USB, nothing to install).
   pages:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

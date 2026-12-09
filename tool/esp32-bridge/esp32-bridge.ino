@@ -23,6 +23,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/stream_buffer.h>
 #include <driver/gpio.h>
+#include <esp_ota_ops.h>
 #include <esp_sleep.h>
 
 // The chip programmer (chipprog.h) is only in the builds made with -DCHIP_PROG: the bridge itself
@@ -39,7 +40,7 @@
 #include <Wire.h>
 #endif
 
-#define FW_VERSION "2.9"
+#define FW_VERSION "2.10"
 #ifdef CHIP_PROG
 #define CHIP_NOTE " with the chip programmer"
 #else
@@ -119,6 +120,33 @@ HardwareSerial Toy(1);
 volatile bool otaOn = false;
 volatile uint32_t otaGot = 0, otaSize = 0;
 volatile bool otaFailed = false;
+volatile bool otaByCable = false;  // the image comes over the USB cable (tama-iCOM), not Bluetooth
+
+// After an update the new firmware starts "on trial": the core would accept it at once, but here
+// it is accepted only once it has run for a while with Bluetooth up (or the app has connected to
+// it). If it crashes or resets before that, the board goes back to the firmware it had.
+const uint32_t TRIAL_MS = 20000;
+bool trialDone = false;
+// the core (esp32-hal-misc.c, a C file) asks this at start: true leaves the decision to us
+extern "C" bool verifyRollbackLater() { return true; }
+
+void acceptFirmware() {
+  if (trialDone) return;
+  trialDone = true;
+  const esp_partition_t *run = esp_ota_get_running_partition();
+  esp_ota_img_states_t st;
+  if (run && esp_ota_get_state_partition(run, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
+    esp_ota_mark_app_valid_cancel_rollback();
+    Serial.println("new firmware accepted");
+  }
+}
+
+// a restart on purpose (settings, update): the firmware that is running has proved itself
+void restartNow(uint32_t waitMs) {
+  acceptFirmware();
+  delay(waitMs);
+  ESP.restart();
+}
 
 // ---- settings (kept on the board) -------------------------------------------------------------
 struct Settings {
@@ -179,19 +207,38 @@ uint32_t usbSeen = 0;  // when the computer last sent something (0: never; nothi
 BLEServer *srv = nullptr;
 BLECharacteristic *txChar = nullptr, *cfgChar = nullptr;
 volatile bool appConnected = false;
+volatile uint32_t advertiseAt = 0;  // when to advertise again after a connection (0: nothing due)
 uint16_t payload = 20;
 String cfgIn;          // a JSON line being received
 volatile bool cfgPending = false;
 String cfgLine;
 
+// Connection timing within Apple's rules for accessories (Technical Q&A QA1931): interval 15 to
+// 30 ms, no latency, supervision timeout 4 s (units of 1.25 ms and 10 ms). The bridge asked for
+// nothing before, so the link kept whatever the phone picked; a long supervision timeout lets it
+// ride out a moment when the radio is busy (Wi-Fi shares it) instead of dropping the connection.
+const uint16_t CONN_MIN = 12, CONN_MAX = 24, CONN_LATENCY = 0, CONN_TIMEOUT = 400;
+
 class ServerEvents : public BLEServerCallbacks {
   void onConnect(BLEServer *s) override {
     appConnected = true;
-    BLEDevice::startAdvertising();  // stay visible (a peer bridge may connect too)
+    // advertise again a little later, not while the phone is still finding the services:
+    // the bridge stays visible for a peer bridge either way
+    advertiseAt = millis() + 3000;
   }
+#if defined(CONFIG_NIMBLE_ENABLED)
+  void onConnect(BLEServer *s, ble_gap_conn_desc *desc) override {
+    s->updateConnParams(desc->conn_handle, CONN_MIN, CONN_MAX, CONN_LATENCY, CONN_TIMEOUT);
+  }
+#elif defined(CONFIG_BLUEDROID_ENABLED)
+  void onConnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override {
+    s->updateConnParams(param->connect.remote_bda, CONN_MIN, CONN_MAX, CONN_LATENCY, CONN_TIMEOUT);
+  }
+#endif
   void onDisconnect(BLEServer *s) override {
     appConnected = false;
     payload = 20;
+    advertiseAt = 0;
     BLEDevice::startAdvertising();
   }
 };
@@ -224,7 +271,7 @@ class RxEvents : public BLECharacteristicCallbacks {
 
 class OtaEvents : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
-    if (!otaOn || otaFailed) return;
+    if (!otaOn || otaFailed || otaByCable) return;
     size_t n = c->getLength();
     if (n == 0) return;
     if (Update.write(c->getData(), n) != n) {
@@ -289,6 +336,9 @@ class PeerEvents : public BLEClientCallbacks {
 
 void peerTry() {
   if (!S.peerOn || S.peer.isEmpty() || peerConnected || millis() < peerRetryAt) return;
+  // Not while the app is connected: a try holds the radio and this loop for up to half a minute
+  // (the Bluetooth library's connect timeout) when the other bridge is not around.
+  if (appConnected) return;
   peerRetryAt = millis() + 5000;
   if (!peerClient) {
     peerClient = BLEDevice::createClient();
@@ -350,10 +400,127 @@ void chipToTcp(const uint8_t *d, size_t n) {
 #endif
 WiFiClient client;
 
+#ifdef USB_NET
+// ---- update over the USB cable (tama-iCOM) ----------------------------------------------------
+// Far faster than Bluetooth and not hurt when Bluetooth drops. The app connects to 192.168.7.1
+// port 2326, sends one line {"size":n,"md5":"..."}, waits for {"ota":"ready"}, sends the image
+// and gets {"ota":"done"} (the bridge then restarts on it) or {"ota":"error","msg":"..."}. Taken
+// only from the cable (192.168.7.x), never from Wi-Fi. The same checks as over Bluetooth: the
+// size and the MD5, and the old firmware comes back if the new one does not start properly.
+const uint16_t CABLE_OTA_PORT = 2326;
+#ifdef HAS_SCREEN
+void screenDraw();
+#endif
+WiFiServer cableOta(CABLE_OTA_PORT);
+
+void cableOtaAnswer(WiFiClient &c, const char *state, const char *msg = nullptr) {
+  JsonDocument d;
+  d["ota"] = state;
+  d["got"] = (uint32_t)otaGot;
+  if (msg) d["msg"] = msg;
+  serializeJson(d, c);
+  c.print('\n');
+  c.flush();
+}
+
+void cableOtaPoll() {
+  if (!cableOta.hasClient()) return;
+  WiFiClient c = cableOta.available();
+  IPAddress from = c.remoteIP();
+  if (from.type() != IPv4 || from[0] != 192 || from[1] != 168 || from[2] != 7) {
+    c.stop();  // not from the cable
+    return;
+  }
+  c.setNoDelay(true);
+  if (otaOn) {
+    cableOtaAnswer(c, "error", "an update is already coming in");
+    c.stop();
+    return;
+  }
+  // the first line: size and MD5
+  String line;
+  uint32_t until = millis() + 5000;
+  while (c.connected() && millis() < until && line.length() < 200) {
+    if (!c.available()) {
+      delay(2);
+      continue;
+    }
+    int ch = c.read();
+    if (ch == '\n') break;
+    if (ch >= 0) line += (char)ch;
+  }
+  JsonDocument in;
+  uint32_t size = 0;
+  if (!deserializeJson(in, line)) size = in["size"] | 0;
+  const char *md5 = in["md5"] | "";
+  otaGot = 0;
+  if (size == 0 || !Update.begin(size)) {
+    cableOtaAnswer(c, "error", size == 0 ? "no size" : Update.errorString());
+    c.stop();
+    return;
+  }
+  if (strlen(md5) == 32) Update.setMD5(md5);
+  otaFailed = false;
+  otaSize = size;
+  otaByCable = true;
+  otaOn = true;
+  cableOtaAnswer(c, "ready");
+  static uint8_t b[4096];
+  uint32_t last = millis(), drawn = 0;
+  while (otaGot < otaSize) {
+    int k = c.available();
+    if (k > 0) {
+      k = c.read(b, min((uint32_t)k, min((uint32_t)sizeof(b), otaSize - otaGot)));
+      if (k <= 0) break;
+      if (Update.write(b, k) != (size_t)k) {
+        otaFailed = true;
+        break;
+      }
+      otaGot += k;
+      last = millis();
+#ifdef HAS_SCREEN
+      if (millis() - drawn > 250) {
+        drawn = millis();
+        screenDraw();
+      }
+#endif
+    } else {
+      if (!c.connected() || millis() - last > 10000) break;  // the cable went, or nothing for 10 s
+      delay(1);
+    }
+  }
+  bool ok = !otaFailed && otaGot == otaSize && Update.end(true);
+  String msg = ok ? "" : (otaFailed ? Update.errorString() : (otaGot != otaSize ? "incomplete" : Update.errorString()));
+  if (!ok) Update.abort();
+  otaOn = false;
+  otaByCable = false;
+  cableOtaAnswer(c, ok ? "done" : "error", ok ? nullptr : msg.c_str());
+  delay(100);
+  c.stop();
+  if (ok) restartNow(500);
+}
+#endif
+
+void startServers() {
+  server.begin();
+  server.setNoDelay(true);
+#ifdef CHIP_PROG
+  chipServer.begin();
+#endif
+#ifdef USB_NET
+  cableOta.begin();
+#endif
+}
+
 void startWifi() {
   WiFi.disconnect(true);
   if (S.wifiMode == 0) {
     WiFi.mode(WIFI_OFF);
+#ifdef USB_NET
+    // the cable is a network too: it needs the network stack and the ports with Wi-Fi off
+    Network.begin();
+    startServers();
+#endif
     return;
   }
   if (S.wifiMode == 2 && S.ssid.length()) {
@@ -364,11 +531,7 @@ void startWifi() {
     WiFi.mode(WIFI_AP);
     WiFi.softAP("Tama-Bridge", S.apPass.length() >= 8 ? S.apPass.c_str() : "tamagotchi");
   }
-  server.begin();
-#ifdef CHIP_PROG
-  chipServer.begin();
-#endif
-  server.setNoDelay(true);
+  startServers();
   MDNS.begin("tama-bridge");
   MDNS.addService("tama", "tcp", 23);
 }
@@ -424,6 +587,7 @@ void powerOff() {
   digitalWrite(LED, LOW);
   WiFi.mode(WIFI_OFF);
   BLEDevice::deinit(true);
+  acceptFirmware();  // waking up again is a restart: not a failed update
   // wait for the button to come up, so the press that switched it off is over
   while (digitalRead(BOARD_BUTTON) == LOW) delay(20);
   esp_deep_sleep_start();  // no wake-up source: only a reset starts it again
@@ -512,7 +676,8 @@ void sendState() {
   JsonDocument doc;
   doc["v"] = FW_VERSION;
   doc["chip"] = CHIP;
-  doc["ota"] = true;  // can be updated from the app
+  // can be updated from the app: only with a second program slot (partition scheme with OTA)
+  doc["ota"] = esp_ota_get_next_update_partition(NULL) != NULL;
 #ifdef USB_NET
   doc["net"] = true;  // the build that is a USB network card too (tama-iCOM): updates stay on it
 #endif
@@ -572,10 +737,7 @@ void handleCfg(const String &line) {
     }
     otaOn = false;
     sendCfg(out);
-    if (ok) {
-      delay(800);
-      ESP.restart();
-    }
+    if (ok) restartNow(800);
     return;
   }
   if (in["otaAbort"].is<bool>()) {
@@ -584,10 +746,7 @@ void handleCfg(const String &line) {
     sendState();
     return;
   }
-  if (in["restart"].is<bool>()) {
-    delay(200);
-    ESP.restart();
-  }
+  if (in["restart"].is<bool>()) restartNow(200);
   if (in["set"].is<JsonObject>()) {
     JsonObject s = in["set"];
     bool wifi = false, restart = false;
@@ -628,10 +787,7 @@ void handleCfg(const String &line) {
     saveSettings();
     if (wifi) startWifi();
     sendState();
-    if (restart) {
-      delay(300);
-      ESP.restart();
-    }
+    if (restart) restartNow(300);
     return;
   }
   sendState();  // {"get":1} or anything else
@@ -702,6 +858,11 @@ void loop() {
     cfgPending = false;
     handleCfg(cfgLine);
   }
+  if (!trialDone && (appConnected || millis() > TRIAL_MS)) acceptFirmware();
+  if (advertiseAt && millis() >= advertiseAt) {
+    advertiseAt = 0;
+    BLEDevice::startAdvertising();
+  }
   if (otaOn) {
     // an update is coming in: nothing else runs, the screen shows how far it is
 #ifdef HAS_SCREEN
@@ -731,6 +892,9 @@ void loop() {
   }
 #endif
   bleToToy();
+#ifdef USB_NET
+  cableOtaPoll();
+#endif
   peerTry();
   if (server.hasClient()) {
     if (client) client.stop();
