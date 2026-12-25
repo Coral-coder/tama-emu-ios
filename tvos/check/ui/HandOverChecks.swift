@@ -16,7 +16,6 @@ final class HandOverChecks: XCTestCase {
   }
 
   func testTheTamaComesOverPlaysAndGoesHome() throws {
-    let remote = XCUIRemote.shared
     app.launch()
     sleep(3)
     let first = keep("1 waiting")
@@ -50,12 +49,12 @@ final class HandOverChecks: XCTestCase {
     XCTAssertEqual(s.column, 8)
 
     // the remote: left edge, middle, right edge, Play/Pause, the pad's lower and upper edge
-    remote.press(.left)
-    remote.press(.select)
-    remote.press(.right)
-    remote.press(.playPause)
-    for _ in 0..<3 { remote.press(.down) }
-    remote.press(.up)
+    push(.left)
+    push(.select)
+    push(.right)
+    push(.playPause)
+    for _ in 0..<3 { push(.down) }
+    push(.up)
     s = try shows("3 played", pressed: 4)
     XCTAssertEqual(s.last, ["red", "green", "yellow", "magenta"])
     XCTAssertEqual(s.column, 10)
@@ -65,7 +64,7 @@ final class HandOverChecks: XCTestCase {
     XCTAssertEqual(during.string("lease"), "l1")
 
     // Back: the Tama goes home, the app stays, with the list
-    remote.press(.menu)
+    push(.menu)
     let home = try phone.expect("save") { $0.bool("final") }
     XCTAssertEqual(CheckSave.count(home.body), 4)
     XCTAssertTrue(TvSave.whole(home.body ?? Data()))
@@ -75,12 +74,12 @@ final class HandOverChecks: XCTestCase {
     XCTAssertTrue(app.buttons["Check"].waitForExistence(timeout: 5))
 
     // chosen again: the ROM is still here
-    remote.press(.select)
+    push(.select)
     take = try phone.expect("take")
     XCTAssertEqual(take.string("rev"), "r1")
     phone.give(lease: "l2", home.body!)
     _ = try shows("5 again", pressed: 4)
-    remote.press(.select)
+    push(.select)
     _ = try phone.expect("save") { CheckSave.count($0.body) == 5 }
 
     // the power goes, with the iPhone away: it plays on from there
@@ -88,7 +87,7 @@ final class HandOverChecks: XCTestCase {
     phone.close()
     app.launch()
     _ = try shows("6 after a power cut", pressed: 5)
-    remote.press(.select)
+    push(.select)
     _ = try shows("7 without the iPhone", pressed: 6)
     sleep(3)
 
@@ -106,16 +105,19 @@ final class HandOverChecks: XCTestCase {
     keep("8 called back")
 
     // left with the TV button: it goes home from the background
-    remote.press(.select)
+    push(.select)
     _ = try later.expect("take")
     later.give(lease: "l3", back.body!)
     _ = try shows("9 once more", pressed: 6)
-    remote.press(.home)
+    push(.home)
     let last = try later.expect("save") { $0.bool("final") }
     XCTAssertEqual(last.string("lease"), "l3")
     XCTAssertEqual(CheckSave.count(last.body), 6)
     later.close()
   }
+
+  /// Pressed as long as a thumb does it (press alone is over in 10 ms, before the program looks).
+  private func push(_ b: XCUIRemote.Button) { XCUIRemote.shared.press(b, forDuration: 0.12) }
 
   // ---- the screen ----
 
