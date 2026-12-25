@@ -20,6 +20,7 @@ const List<(int, int, int)> _screens = [
   (31, 0x1001AAD9, _code + 0x61),
   (32, 0x10019F5D, _code + 0x81),
   (33, 0x1001A401, _code + 0xA1),
+  (74, 0x10014DBD, _code + 0xC1), // the farewell after a death
 ];
 
 /// Flash offset of an address in the running game.

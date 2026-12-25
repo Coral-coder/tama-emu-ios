@@ -72,3 +72,48 @@
      }
    }
  }
+@@ -2103,14 +2142,26 @@
+ }
+ 
+ /* ---------------------------------------------------------------- Main menu */
++/* Connect: a mark in the settings that the nanny reads once the game is back, asleep or not; it then
++ * opens the download screen. */
++static void connect_now(void){
++  if(set_load()) return;
++  rect(0,0,128,128,BG); ctext(46,"CONNECTING",WHITE,1); ctext(60,"PRESS CONTINUE",GREY,1); show();
++  g_set[NAN_OFF+8u]=1; stamp(g_set);
++  flash_prog4k(SET_A,g_set); flash_prog4k(SET_B,g_set);
++  if(!flash_same(SET_A,g_set,PAGE) || !flash_same(SET_B,g_set,PAGE)) error_screen(40);
++  delay_loop(3000000u);
++  leave();
++}
+ static void main_menu(void){
+   int fields = (g_cfg.flags & F_FIELDS) && g_cur>=0 && g_cfg.nfields>=2u;
+-  u32 kinds[5], n=0;                   /* 0 field, 1 items, 2 Tamapoints, 3 program, 4 Tama */
++  u32 kinds[6], n=0;                   /* 0 field, 1 items, 2 Tamapoints, 3 program, 4 Tama, 5 connect */
+   if(fields) kinds[n++]=0;
+   if(g_cfg.flags & F_BAG){ kinds[n++]=1; kinds[n++]=2; }
+   if(tama_ok()) kinds[n++]=4;
+   if(g_napp) kinds[n++]=3;
+   u32 sel = g_napp ? n-1u : 0u;
++  if(n<5u) kinds[n++]=5;               /* needs the nanny in the game (tool/nanny_mod) */
+   for(;;){
+     int ok=set_load()==0;
+     rect(0,0,128,128,BG);
+@@ -2128,6 +2179,7 @@
+                 big_entry(y,i==sel,"POINTS",st,GOLD,GREY); break;
+         case 4: { int k=cat_find(t_id()); if(ok && k>=0 && fl(g_cfg.cat_off+8u+28u*(u32)k+2u)[0]==2u) chr_name((u32)k,st); else if(ok) utoa_(t_id(),st); else { st[0]='-'; st[1]=0; }
+                   big_entry(y,i==sel,"TAMA",st,RGB(120,220,120),GREY); } break;
++        case 5: big_entry(y,i==sel,"CONNECT","DOWNLOAD",RGB(120,200,255),GREY); break;
+         default: big_entry(y,i==sel,g_napp>1u ? "PROGRAMS" : g_appnm[0],g_napp>1u ? "CHOOSE" : "START",ORANGE,GREY); break;
+       }
+     }
+@@ -2144,7 +2196,7 @@
+       if(k==K_A){ sel=(sel+1u)%n; break; }
+       if(k==K_BACK) leave();
+       if(k==K_OK){
+-        switch(kinds[sel]){ case 0: if(saves_mode()) saves_menu(0,0); else field_menu(0,0); break; case 1: items_menu(); break; case 2: points_menu(); break; case 4: tama_menu(); break; default: if(g_napp>1u) apps_menu(0); else start_app_i(0); }
++        switch(kinds[sel]){ case 0: if(saves_mode()) saves_menu(0,0); else field_menu(0,0); break; case 1: items_menu(); break; case 2: points_menu(); break; case 4: tama_menu(); break; case 5: connect_now(); break; default: if(g_napp>1u) apps_menu(0); else start_app_i(0); }
+         break;
+       }
+     }

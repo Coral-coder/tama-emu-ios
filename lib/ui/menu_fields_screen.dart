@@ -277,7 +277,7 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
               if (_nannyCan)
                 SwitchListTile(
                   title: const Text('Auto Nanny'),
-                  subtitle: const Text('Sitter at a time you set, no mess, feed and play, each with its own switch under Tama › Nanny. New: not tried on a real toy yet.'),
+                  subtitle: const Text('Sitter at a time you set, no mess, feed and play under Tama › Nanny, and Connect for the download screen. Asleep or gone: hold A + C until the planet shows, then keep holding. New: not tried on a real toy yet.'),
                   value: _nanny,
                   onChanged: (v) => setState(() {
                     _nanny = v;
