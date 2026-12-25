@@ -1,0 +1,74 @@
+--- a/feld/src/feld/main.c
++++ b/feld/src/feld/main.c
+@@ -1856,25 +1856,64 @@
+   set_write("TAMA CARED FOR");
+ }
+ static void big_entry(int y, int sel, const char *name, const char *st, u16 c, u16 stc);
++/* ---------------- Nanny: the switches the code patched into the game reads (tool/nanny_mod), kept in the
++ * unused end of the settings block: [0] magic, [1] switches, [2] hour, [3] minute of the auto sitter */
++#define NAN_OFF 0xFC0u
++#define NAN_MAGIC 0x5Au
++static void nan_clock(u32 h, u32 m, char *s){
++  u32 h12=h%12u ? h%12u : 12u; int k=0;
++  if(h12>=10u) s[k++]='1'; s[k++]=(char)('0'+h12%10u); s[k++]=':';
++  s[k++]=(char)('0'+m/10u); s[k++]=(char)('0'+m%10u); s[k++]=' '; s[k++]=h<12u?'A':'P'; s[k++]='M'; s[k]=0;
++}
++static void nanny_menu(void){
++  static const char *const name[5]={"AUTO SITTER","SITTER AT","NO MESS","AUTO FEED","AUTO PLAY"};
++  static const u8 bit[5]={1,0,2,4,8};
++  u8 *n=g_set+NAN_OFF;
++  if(n[0]!=NAN_MAGIC){ n[0]=NAN_MAGIC; n[1]=0; n[2]=10; n[3]=0; n[4]=n[5]=n[6]=n[7]=0; }
++  u8 was[3]={n[1],n[2],n[3]};
++  u32 sel=0;
++  for(;;){
++    rect(0,0,128,128,BG); ctext(4,"NANNY",WHITE,1);
++    for(u32 i=0;i<5u;i++){
++      int y=20+(int)i*18; char t[12];
++      if(i==1u) nan_clock(n[2],n[3],t); else { const char *o=(n[1]&bit[i])?"ON":"OFF"; int k=0; while(o[k]){ t[k]=o[k]; k++; } t[k]=0; }
++      if(i==sel) rect(0,y-4,128,y+11,RGB(70,70,90));
++      text(4,y,name[i],i==sel?GOLD:WHITE,1); text(126-text_w(t,1),y,t,i==sel?GOLD:GREY,1);
++    }
++    ctext(116,"B CHANGE  C BACK",GREY,1);
++    show(); wait_release();
++    for(;;){
++      int k=input();
++      if(k==1){ sel=(u32)((int)sel+(g_step>0?1:-1)+5)%5u; break; }
++      if(k==K_A){ sel=(sel+1u)%5u; break; }
++      if(k==K_OK){
++        if(sel==1u){ u32 m=n[2]*60u+n[3]+30u; if(m>=18u*60u+30u+1u) m=6u*60u; n[2]=(u8)(m/60u); n[3]=(u8)(m%60u); }
++        else n[1]^=bit[sel];
++        break;
++      }
++      if(k==K_BACK){ if(n[1]!=was[0] || n[2]!=was[1] || n[3]!=was[2]) set_write("NANNY SAVED"); return; }
++    }
++  }
++}
+ static void tama_menu(void){
+   if(set_check_msg()) return;
+   u32 sel=0;
+   for(;;){
+     rect(0,0,128,128,BG); ctext(2,"TAMA",WHITE,1);
+     char st[24], nm[24]; nm[0]=0;
+-    utoa_(lv_get(),st); big_entry(12,sel==0,"LEVEL",st,GOLD,GREY);
++    utoa_(lv_get(),st); g_small=1; big_entry(12,sel==0,"LEVEL",st,GOLD,GREY);
+     { u32 id=t_id(); int k=cat_find(id); if(k>=0 && fl(g_cfg.cat_off+8u+28u*(u32)k+2u)[0]==2u) chr_name((u32)k,nm); else utoa_(id,nm); }
+-    big_entry(41,sel==1,"CHANGE",nm,PINK,GREY);
++    big_entry(37,sel==1,"CHANGE",nm,PINK,GREY);
+     { u32 to=g_cfg.tama_off; char *p=st; const char *a="FOOD "; while(*a) *p++=*a++; utoa_(g_set[to+0x1Cu],p); while(*p) p++; a=" JOY "; while(*a) *p++=*a++; utoa_(g_set[to+0x1Du],p); while(*p) p++; if(g_set[to+0x10u]){ a=" SICK"; while(*a) *p++=*a++; } *p=0; }
+-    big_entry(70,sel==2,"CARE",st,ORANGE,GREY);
+-    ctext(119,"B OK   C BACK",GREY,1);
++    big_entry(62,sel==2,"CARE",st,ORANGE,GREY);
++    big_entry(87,sel==3,"NANNY","",RGB(120,200,255),GREY); g_small=0;
+     show(); wait_release();
+     for(;;){
+       int k=input();
+-      if(k==1){ sel=(u32)((int)sel+(g_step>0?1:-1)+3)%3u; break; }
+-      if(k==K_A){ sel=(sel+1u)%3u; break; }
++      if(k==1){ sel=(u32)((int)sel+(g_step>0?1:-1)+4)%4u; break; }
++      if(k==K_A){ sel=(sel+1u)%4u; break; }
+       if(k==K_BACK) return;
+-      if(k==K_OK){ if(sel==0) level_edit(); else if(sel==1) chr_pick(); else care_full(); break; }
++      if(k==K_OK){ if(sel==0) level_edit(); else if(sel==1) chr_pick(); else if(sel==2) care_full(); else nanny_menu(); break; }
+     }
+   }
+ }
