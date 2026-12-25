@@ -15,7 +15,7 @@ final class HandOverChecks: XCTestCase {
     app.launchArguments = ["-pairing", "\"\(pairing.url!.absoluteString)\""]
   }
 
-  func testTheTamaComesOverPlaysAndGoesHome() throws {
+  func test1TheTamaComesOverPlaysAndGoesHome() throws {
     app.launch()
     sleep(3)
     let first = keep("1 waiting")
@@ -115,6 +115,53 @@ final class HandOverChecks: XCTestCase {
     XCTAssertEqual(last.string("lease"), "l3")
     XCTAssertEqual(CheckSave.count(last.body), 6)
     later.close()
+  }
+
+  /// The care over the game (opened for the test: the simulator's remote has no pad to swipe on).
+  func test2TheNannyIsChosenOnTheTV() throws {
+    app.launchArguments += ["-care", "YES"]
+    app.launch()
+    let phone = Phone(pairing)
+    phone.connect()
+    try phone.expect("holds")
+    phone.sendGames()
+    if try phone.expect("take").string("rev") == nil { phone.send(TvMessage("dump", ["id": "check", "rev": "r1"], body: checkProgram)) }
+    phone.give(lease: "c1", CheckSave.make(count: 2))
+    let off = app.buttons["Nanny: Off"], on = app.buttons["Nanny: On"]
+    XCTAssertTrue(off.waitForExistence(timeout: 20), app.debugDescription)
+    XCTAssertTrue(off.hasFocus, app.debugDescription)
+    sleep(1)
+    keep("10 care")
+    push(.select)
+    XCTAssertTrue(on.waitForExistence(timeout: 5), app.debugDescription)
+    push(.down)
+    push(.select)
+    XCTAssertTrue(app.buttons["Keep fed: On"].waitForExistence(timeout: 5), app.debugDescription)
+    push(.up)
+    push(.up)
+    push(.select) // no pet in the test program
+    keep("11 care chosen")
+    // Back closes it; nothing of this reached the game
+    push(.menu)
+    sleep(1)
+    XCTAssertFalse(on.exists)
+    var s = try shows("12 care closed", pressed: 2)
+    XCTAssertEqual(s.last, ["other", "other", "other", "other"])
+    push(.select)
+    s = try shows("13 played on", pressed: 3)
+    // and it stays chosen
+    push(.menu)
+    let home = try phone.expect("save") { $0.bool("final") }
+    sleep(2)
+    push(.select)
+    _ = try phone.expect("take")
+    phone.give(lease: "c2", home.body!)
+    XCTAssertTrue(on.waitForExistence(timeout: 20), app.debugDescription)
+    XCTAssertTrue(app.buttons["Keep fed: On"].exists)
+    push(.menu)
+    push(.menu)
+    _ = try phone.expect("save") { $0.bool("final") }
+    phone.close()
   }
 
   /// Pressed as long as a thumb does it (press alone is over in 10 ms, before the program looks).

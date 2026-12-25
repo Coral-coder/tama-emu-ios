@@ -21,5 +21,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneWillEnterForeground(_ scene: UIScene) { root.open() }
+  func sceneDidBecomeActive(_ scene: UIScene) { root.keepAwake(true) }
+  func sceneWillResignActive(_ scene: UIScene) { root.keepAwake(false) }
   func sceneDidEnterBackground(_ scene: UIScene) { root.close() }
 }
