@@ -26,6 +26,10 @@ Everything is native (Flutter + Rust), no web views.
   ported.
 - **Link** – emulator ↔ UART ↔ internet tunnel (plink frames, AES-GCM tunnel with a code).
 
+- **Apple TV** (`tvos/`) – the Paradise alone, full screen, played with the remote. Scan the code on
+  the TV once with the iPhone; from then on the Tama goes over to the TV and comes back by itself.
+  It is in one place at a time, and the iPhone keeps its last save until the TV's newer one arrived.
+
 iPhones give apps no access to USB serial adapters (Android does); on an iPhone use a BLE or Wi-Fi
 serial bridge (connections page under Device).
 
@@ -38,6 +42,8 @@ serial bridge (connections page under Device).
 | `lib/paramix/` | native ports of Paramix Studio: device protocol, editions, ROM assets / sprites |
 | `lib/emu/` | first-generation toy emulator (TamaLIB port), plink |
 | `lib/services/`, `lib/ui/` | library, UART transports, tunnel; screens |
+| `tvos/` | the Apple TV app around the same core (`project.yml`, XcodeGen) and its checks |
+| `ios/Shared/` | what the iPhone and the Apple TV say to each other |
 | `third_party/capybara` | submodule: Capybara (Paradise emulator) |
 | `third_party/paramix-studio` | submodule: Paramix Studio (reference and its device programs, `tool/sync_paramix.sh`) |
 | `third_party/tamalib` | submodule: upstream TamaLIB |
@@ -75,6 +81,8 @@ it builds without them. The public Android release never contains them. Add one 
   App Store Connect secrets (`APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`) and
   `ROM_KEY` for the built-in ROMs. The app record for `com.lightwave.tama` must exist in App Store
   Connect (or `APPLE_ID` + `FASTLANE_SESSION` secrets so the workflow can create it).
+- `.github/workflows/tvos-testflight.yml` – the Apple TV app: the same `*u`, when it changed; on pull
+  requests it is played in the simulator with the remote (`tvos/check/`). No ROM is in it.
 - `.github/workflows/android-release.yml` – analyze, tests, the core difftest, then a signed APK
   published as a GitHub release on every push to `main` (keystore from the secrets; see the
   workflow header for the accepted secret names).

@@ -20,6 +20,7 @@ import '../services/app_state.dart';
 import '../services/native.dart';
 import '../services/rom_library.dart';
 import '../services/save_backups.dart';
+import '../services/tv.dart';
 import '../services/serial/serial_hub.dart';
 import '../services/serial/usb_transport.dart';
 import 'hardware_screen.dart';
@@ -197,7 +198,7 @@ class _SavesScreenState extends State<SavesScreen> {
       await _virtStore();
       if (device) {
         await NativeBridge.keepScreenOn(false);
-        if (!(app.backgroundRun && (app.games.isNotEmpty || app.machine != null))) await NativeBridge.keepAlive(false);
+        if (!(app.backgroundRun && (app.games.isNotEmpty || app.machine != null || TvLink.instance.any))) await NativeBridge.keepAlive(false);
       }
       if (mounted) {
         setState(() {
@@ -286,6 +287,8 @@ class _SavesScreenState extends State<SavesScreen> {
     if (e == null) return;
     await _task('Putting ${e.name} in the toy\'s place', () async {
       await _virtDrop();
+      final away = await TvLink.instance.bringHome(e.id);
+      if (away != null) throw sf.SaveFlowError('tv', away);
       app.games[e.id]?.save();
       if (app.games.containsKey(e.id)) await app.stopGame(e.id);
       final rom = await lib.bytes(e), file = lib.paradiseSave(e);
@@ -654,6 +657,8 @@ class _SavesScreenState extends State<SavesScreen> {
         'Play it',
       );
       if (!yes) return;
+      final away = await TvLink.instance.bringHome(e.id);
+      if (away != null) throw sf.SaveFlowError('tv', away);
       if (app.games.containsKey(e.id)) await app.stopGame(e.id);
       final file = lib.paradiseSave(e);
       if (await file.exists() && await file.length() > 0) {

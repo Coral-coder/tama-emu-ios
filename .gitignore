@@ -67,3 +67,7 @@ assets/icon/custom-icon.*
 
 # Native code generated at build time from the dumps (never commit)
 /native/tama_core/src/aot_gen/
+
+# The Apple TV project is generated from tvos/project.yml
+/tvos/*.xcodeproj
+/tvos/build/

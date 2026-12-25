@@ -71,10 +71,31 @@
 		<string>audio</string>
 		<string>bluetooth-central</string>
 	</array>
+	<key>UIStatusBarHidden</key>
+	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Tama connects to Bluetooth serial bridges for the Tamagotchi UART dongle and comm boards.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Tama connects to Wi-Fi serial bridges on your network.</string>
+	<string>Tama connects to Wi-Fi serial bridges on your network, and to Tama on your Apple TV.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tamatv._tcp</string>
+	</array>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.lightwave.tama.tv</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tamatools</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

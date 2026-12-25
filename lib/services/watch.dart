@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../emu/rom_info.dart';
 import 'app_state.dart';
 import 'rom_library.dart';
+import 'tv.dart';
 
 /// The Apple Watch link: a game (dump, key, save) goes to the watch, and the watch's saves come
 /// back, so the pet lives on whichever one plays it.
@@ -47,6 +48,12 @@ class WatchLink {
     if (e.isEmpty) return;
     final f = File(path);
     if (!await f.exists()) return;
+    // the Tama is being played on the Apple TV, whose saves go on here: the watch's is kept beside
+    if (TvLink.instance.lent(id)) {
+      await TvLink.instance.keepSave(id, await f.readAsBytes(), 'From the Apple Watch');
+      await f.delete();
+      return;
+    }
     final dest = app.library.paradiseSave(e.first);
     // the newer save wins: the watch's when it was written after the phone's
     final watchAt = ((m['savedAt'] as num?)?.toDouble() ?? 0) * 1000;

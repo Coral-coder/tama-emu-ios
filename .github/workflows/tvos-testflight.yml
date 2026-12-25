@@ -1,0 +1,301 @@
+# The Apple TV app (tvos/): checks it on pull requests and uploads it to TestFlight.
+#
+#   pull request   the hand-over checks, the app built for the Apple TV simulator and played there
+#                  with the remote (tvos/check/ui), and the iPhone app built with its side of it
+#   push to main   with *u in the subject line of the commit: archive and upload, as the iPhone
+#                  app's workflow does (ios-testflight.yml), when something of the TV app changed
+#   by hand        archive and upload
+#
+# Same bundle ID and App Store Connect record as the iPhone app; the tvOS platform is added to the
+# record when it is missing. The version is the iPhone app's, the build number the next free one.
+# No ROM is in this app or in these checks: the TV gets its game from the iPhone, and the checks
+# run a small program of our own (tvos/check/program).
+#
+# Secrets, as for the iPhone app: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, and
+# optionally DEV_CERT_P12, DEV_CERT_PASSWORD.
+name: Apple TV
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tvos/**"
+      - "ios/Shared/**"
+      - "native/**"
+      - "third_party/capybara"
+      - ".github/workflows/tvos-testflight.yml"
+  pull_request:
+    paths:
+      - "tvos/**"
+      - "ios/Shared/**"
+      - "ios/Runner/**"
+      - "ios/Runner.xcodeproj/**"
+      - "native/**"
+      - "third_party/capybara"
+      - ".github/workflows/tvos-testflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode 27 or later
+        run: bash .github/scripts/select-xcode.sh
+
+      - name: Hand-over checks
+        run: |
+          swiftc -o "$RUNNER_TEMP/check" ios/Shared/TvWire.swift tvos/Tama/TamaStore.swift tvos/Tama/TamaSession.swift tvos/Tama/DialTracker.swift tvos/check/main.swift
+          "$RUNNER_TEMP/check"
+
+      - name: Build for the simulator
+        run: |
+          tool/build_native.sh tvos-sim
+          command -v xcodegen > /dev/null || brew install --quiet xcodegen
+          cd tvos
+          xcodegen generate
+          mkdir -p build
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          tv = [(r, d) for r, l in json.load(sys.stdin)["devices"].items() if "tvOS" in r for d in l]
+          print(sorted(tv, key=lambda x: (x[0], "4K" in x[1]["name"]))[-1][1]["udid"] if tv else "")')
+          if [ -z "$device" ]; then echo "::error::No Apple TV simulator on this runner"; xcrun simctl list runtimes; exit 1; fi
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          (xcrun simctl boot "$device" || true) &
+          if ! xcodebuild -project TamaTV.xcodeproj -scheme TamaTV -destination "id=$device" -derivedDataPath build/dd \
+              CODE_SIGN_IDENTITY=- build-for-testing > build/build.log 2>&1; then
+            grep -E 'error: ' build/build.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::${line#"$GITHUB_WORKSPACE/"}"; done
+            tail -60 build/build.log; exit 1
+          fi
+          grep -E 'warning: ' build/build.log | grep -E 'tvos/|ios/Shared' | sort -u | head -20 || true
+
+      - name: Play it with the remote
+        run: |
+          cd tvos
+          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
+          if ! xcodebuild -project TamaTV.xcodeproj -scheme TamaTV -destination "id=$DEVICE" -derivedDataPath build/dd \
+              -resultBundlePath build/checks.xcresult CODE_SIGN_IDENTITY=- test-without-building > build/test.log 2>&1; then
+            grep -E 'error: ' build/test.log | sort -u | head -20 | while IFS= read -r line; do echo "::error::${line#"$GITHUB_WORKSPACE/"}"; done
+            tail -80 build/test.log
+            xcrun simctl spawn "$DEVICE" log show --last 10m --style compact --predicate 'process == "TamaTV"' 2>/dev/null | grep -v -i "coreui\|focus" | tail -120 || true
+            exit 1
+          fi
+          grep -E "Test Case|Executed" build/test.log
+
+      - name: Pictures of the screens
+        if: always()
+        run: |
+          cd tvos
+          if [ -d build/checks.xcresult ]; then xcrun xcresulttool export attachments --path build/checks.xcresult --output-path build/pictures || true; fi
+          # small copies in the log, readable without the download
+          for f in build/pictures/*.png; do
+            [ -f "$f" ] || continue
+            sips -Z 640 -s format jpeg -s formatOptions 50 "$f" --out "$RUNNER_TEMP/small.jpg" > /dev/null
+            echo "PICTURE $(basename "$f") $(base64 < "$RUNNER_TEMP/small.jpg" | tr -d '\n')"
+          done
+          python3 -c "import json; [print('NAME', a['exportedFileName'], a.get('suggestedHumanReadableName')) for t in json.load(open('build/pictures/manifest.json')) for a in t['attachments']]" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-checks
+          path: |
+            tvos/build/pictures
+            tvos/build/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  phone:
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode 27 or later
+        run: bash .github/scripts/select-xcode.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Build the iPhone app, unsigned and without ROMs
+        run: |
+          tool/sync_paramix.sh
+          tool/build_native.sh ios
+          tool/build_studio.sh
+          flutter pub get
+          if ! flutter build ios --release --no-codesign > build.log 2>&1; then
+            grep -E 'rror: ' build.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -80 build.log; exit 1
+          fi
+          tail -5 build.log
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' -c 'Print :NSBonjourServices' build/ios/iphoneos/Runner.app/Info.plist
+
+  # The *u marker, read on Linux so that other pushes cost no Mac.
+  plan:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      upload: ${{ steps.plan.outputs.upload }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          upload=false
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then upload=true; fi
+          case "$(git log -1 --format=%s)" in *'*u'*) upload=true ;; esac
+          echo "upload=$upload" | tee -a "$GITHUB_OUTPUT"
+
+  upload:
+    needs: plan
+    if: needs.plan.outputs.upload == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    concurrency:
+      group: tvos-testflight-upload
+      cancel-in-progress: false
+    env:
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC: ${{ github.workspace }}/.github/scripts/asc.py
+      BUNDLE_ID: com.lightwave.tama
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install the App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for name in TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::Missing secret for $name"; exit 1; fi
+          done
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          chmod 600 "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+
+      - name: Select Xcode 27 or later
+        run: bash .github/scripts/select-xcode.sh
+
+      - name: Build the core and the project
+        run: |
+          tool/build_native.sh tvos
+          command -v xcodegen > /dev/null || brew install --quiet xcodegen
+          cd tvos
+          xcodegen generate
+          mkdir -p build
+
+      - name: Decide version and build
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*MARKETING_VERSION = "?([^";]+)"?;/\1/p' ios/Runner.xcodeproj/project.pbxproj | sort -V | tail -1)
+          build=$(python3 "$ASC" next-build --bundle-id "$BUNDLE_ID" --version "$version")
+          echo "Building $version ($build)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          python3 "$ASC" ensure-platforms --bundle-id "$BUNDLE_ID" --version "$version" --platforms TV_OS \
+            || echo "::warning::Couldn't add tvOS to the app; add it in App Store Connect if the upload is refused"
+
+      - name: Signing certificate
+        env:
+          DEV_CERT_P12: ${{ secrets.DEV_CERT_P12 }}
+          DEV_CERT_PASSWORD: ${{ secrets.DEV_CERT_PASSWORD }}
+        run: |
+          if [ -z "$DEV_CERT_P12" ]; then
+            echo "::warning::No DEV_CERT_P12 secret: Xcode will create a new development certificate this run"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          printf '%s' "$DEV_CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$DEV_CERT_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/signing.p12"
+
+      - name: Archive
+        working-directory: tvos
+        run: |
+          archive() {
+            xcodebuild -project TamaTV.xcodeproj -scheme TamaTV -configuration Release \
+              -destination 'generic/platform=tvOS' -archivePath build/TamaTV.xcarchive \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+              ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO \
+              MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+              archive > build/archive.log 2>&1
+          }
+          # cloud signing now and then fails while it makes or fetches a profile: tried again
+          for attempt in 1 2 3; do
+            if archive; then tail -5 build/archive.log; exit 0; fi
+            grep -qE "\.mobileprovision|Failed to load profile|No profiles for '[^']+' were found" build/archive.log || break
+            sleep 20
+          done
+          grep -E 'error: ' build/archive.log | sort -u | head -30 | while IFS= read -r line; do echo "::error::${line#"$GITHUB_WORKSPACE/"}"; done
+          tail -80 build/archive.log
+          exit 1
+
+      - name: Upload to TestFlight
+        working-directory: tvos
+        run: |
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/TamaTV.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist -exportPath build/upload \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee build/export.log
+          if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+            grep -E 'error' build/export.log | sort -u | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          echo "### TestFlight: uploaded Tama for Apple TV $VERSION ($BUILD_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tvos-build
+          path: |
+            tvos/build/*.log
+            tvos/build/TamaTV.xcarchive/dSYMs
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Remove keys
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/asc" "$RUNNER_TEMP/signing.p12"
+          if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true; fi

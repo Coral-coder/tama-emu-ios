@@ -125,6 +125,32 @@ def ensure_app(args) -> int:
     return APP_MISSING
 
 
+def ensure_platforms(args) -> int:
+    """Adds each platform the app ships on to its App Store Connect record, by making that
+    platform's first App Store version (that is how a platform is added to an app). Never
+    removes or changes anything already there."""
+    token = make_token()
+    app = find_app(args.bundle_id, token)
+    if not app:
+        print("No app for {} yet".format(args.bundle_id), file=sys.stderr)
+        return APP_MISSING
+    failed = 0
+    for platform in [p.strip() for p in args.platforms.split(",") if p.strip()]:
+        have = call("GET", "/apps/{}/appStoreVersions?filter[platform]={}&limit=1".format(app["id"], platform), token)
+        if have.get("data"):
+            print("{}: on the app".format(platform), file=sys.stderr)
+            continue
+        try:
+            call("POST", "/appStoreVersions", token, {"data": {"type": "appStoreVersions",
+                "attributes": {"platform": platform, "versionString": args.version},
+                "relationships": {"app": {"data": {"type": "apps", "id": app["id"]}}}}})
+            print("{}: added to the app".format(platform), file=sys.stderr)
+        except SystemExit as error:
+            print("::warning::Couldn't add {} to the app: {}".format(platform, error), file=sys.stderr)
+            failed += 1
+    return 1 if failed else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -136,6 +162,11 @@ def main() -> int:
     p.add_argument("--bundle-id", required=True)
     p.add_argument("--name", required=True)
     p.set_defaults(func=ensure_app)
+    p = sub.add_parser("ensure-platforms")
+    p.add_argument("--bundle-id", required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--platforms", required=True, help="comma list of IOS, MAC_OS, TV_OS")
+    p.set_defaults(func=ensure_platforms)
     args = parser.parse_args()
     return args.func(args)
 

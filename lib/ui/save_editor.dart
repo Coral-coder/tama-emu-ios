@@ -8,6 +8,7 @@ import '../paradise/paradise_machine.dart';
 import '../paradise/unlock.dart';
 import '../services/app_state.dart';
 import '../services/rom_library.dart';
+import '../services/tv.dart';
 import 'pictures_screen.dart';
 
 /// A game's menu (long press on its card): play, stop, edit the save, reset the save.
@@ -88,6 +89,11 @@ Future<void> resetSave(BuildContext context, RomEntry e) async {
   );
   if (ok != true) return;
   final app = AppState.instance;
+  final away = await TvLink.instance.bringHome(e.id);
+  if (away != null) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(away)));
+    return;
+  }
   await app.stopGame(e.id);
   for (final f in [app.library.paradiseSave(e), app.shotFile(e.id)]) {
     if (await f.exists()) await f.delete();
