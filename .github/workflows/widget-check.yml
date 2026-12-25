@@ -17,8 +17,6 @@ jobs:
   widget:
     runs-on: xcode-27
     timeout-minutes: 60
-    # (first try on the runner: reports its errors without failing the run)
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
