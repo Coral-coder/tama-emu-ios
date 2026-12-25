@@ -174,6 +174,17 @@ class _SaveEditorState extends State<SaveEditor> {
   int _u16(int o) => _b![o] | (_b![o + 1] << 8);
   int _u32(int o) => _u16(o) | (_u16(o + 2) << 16);
 
+  /// A Tama that has died, fed and well again. The farewell screen only ends with a restart.
+  void _revive() {
+    _stopCountdown(0);
+    _stopCountdown(4);
+    widget.m.blockWrite(_pet + 0x1C, const [6, 20]);
+    widget.m.blockWrite(_pet + 0x10, const [0]);
+    widget.m.reset();
+    _read();
+    setState(() => _note = 'Your Tama is back. The console restarted: choose CONTINUE.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = _b;
@@ -194,12 +205,19 @@ class _SaveEditorState extends State<SaveEditor> {
           : ListView(padding: const EdgeInsets.all(16), children: [
               if (_note != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_note!, style: const TextStyle(color: Colors.white60))),
               _section('The pet'),
+              if (_u8(_pet + 0x10) >= 4)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('This Tama has died'),
+                  subtitle: const Text('Bring it back before moving on to a new egg.'),
+                  trailing: FilledButton(onPressed: _revive, child: const Text('Revive')),
+                ),
               _slider('Hunger', _u8(_pet + 0x1C), 6, (v) {
                 if (v > 0) _stopCountdown(4);
                 _write(_pet + 0x1C, [v], 'Hunger');
               }),
               _slider('Happiness', _u8(_pet + 0x1D), 20, (v) => _write(_pet + 0x1D, [v], 'Happiness')),
-              SwitchListTile(
+              if (_u8(_pet + 0x10) < 4) SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Sick'),
                 subtitle: _u8(_pet + 0x10) == 1 ? const Text('The sitter is there') : null,
