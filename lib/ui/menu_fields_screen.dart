@@ -9,6 +9,7 @@ import '../emu/rom_info.dart';
 import '../paramix/compose.dart';
 import '../paramix/edition.dart' as ed;
 import '../paramix/feld.dart' as feld;
+import '../paramix/nanny.dart';
 import '../paramix/six.dart' as six;
 import '../services/app_state.dart';
 import '../services/rom_library.dart';
@@ -53,6 +54,7 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
   ComposeAssets? _assets;
 
   bool _saves = true, _bag = true, _tama = true, _gplay = false;
+  bool _nanny = false, _nannyCan = false;
   bool _more = false, _planet = true, _fieldMenu = true;
   RomEntry? _source;
   bool _busy = false;
@@ -63,7 +65,7 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
   Future<ComposeAssets> _load() async {
     Future<Uint8List> f(String n) async => (await rootBundle.load('assets/paramix/$n')).buffer.asUint8List();
     return _assets ??= ComposeAssets(
-        feld: await f('feld.bin'), feldS: await f('feld_s.bin'), stubFeld: await f('stub_feld_tpl.bin'), stubEmu: await f('stub_tpl.bin'), six: await f('six.bin'));
+        feld: await f('feld.bin'), feldS: await f('feld_s.bin'), stubFeld: await f('stub_feld_tpl.bin'), stubEmu: await f('stub_tpl.bin'), six: await f('six.bin'), nanny: await f('nanny_tropical.bin'), feldNanny: await f('feld_nanny.bin'));
   }
 
   Future<void> _pick(RomEntry e) async {
@@ -94,6 +96,8 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
           _bag = _tama = true;
           _gplay = false;
         }
+        _nannyCan = nannyCan(b);
+        _nanny = nannyHas(b);
         _more = _six != null;
         _planet = _six?.planet ?? true;
         _fieldMenu = _six?.fieldMenu ?? true;
@@ -145,6 +149,7 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
         bag: _bag,
         tama: _tama,
         gplay: _gplay,
+        nanny: _nanny && _nannyCan,
         sixWant: _more && _kind != null,
         sixOff: !_more && _six != null,
         sixSource: sourceBytes,
@@ -264,8 +269,21 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
                 title: const Text('Change Tama'),
                 subtitle: const Text('Level, care and character.'),
                 value: _tama,
-                onChanged: (v) => setState(() => _tama = v),
+                onChanged: (v) => setState(() {
+                  _tama = v;
+                  if (!v) _nanny = false;
+                }),
               ),
+              if (_nannyCan)
+                SwitchListTile(
+                  title: const Text('Auto Nanny'),
+                  subtitle: const Text('Sitter at a time you set, no mess, feed and play, each with its own switch under Tama › Nanny. New: not tried on a real toy yet.'),
+                  value: _nanny,
+                  onChanged: (v) => setState(() {
+                    _nanny = v;
+                    if (v) _tama = true;
+                  }),
+                ),
             ]),
           ),
           if (_kind != null) ...[
@@ -311,7 +329,7 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(4, 12, 4, 0),
-            child: Text('Read a backup of your toy before writing a changed ROM to it (Paramix → Device).', style: TextStyle(fontSize: 12, color: Colors.white54)),
+            child: Text('Read a backup of your toy before writing a changed ROM to it (Paramix → Device). A changed ROM could stop the toy from starting.', style: TextStyle(fontSize: 12, color: Colors.white54)),
           ),
         ],
         if (!has && _note != null) Padding(padding: const EdgeInsets.all(12), child: Text(_note!, style: const TextStyle(color: Colors.redAccent))),

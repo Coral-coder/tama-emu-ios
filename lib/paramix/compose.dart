@@ -5,12 +5,16 @@ import 'dart:typed_data';
 
 import 'core_more.dart' show textApply, textGet;
 import 'feld.dart';
+import 'nanny.dart';
 import 'six.dart';
 
 /// The device programs the build installs (assets/paramix/).
 class ComposeAssets {
-  const ComposeAssets({required this.feld, required this.feldS, required this.stubFeld, required this.stubEmu, required this.six});
+  const ComposeAssets({required this.feld, required this.feldS, required this.stubFeld, required this.stubEmu, required this.six, this.nanny, this.feldNanny});
   final Uint8List feld, feldS, stubFeld, stubEmu, six;
+
+  /// The nanny's code, and the menu with its Nanny page (tool/nanny_mod/build.sh).
+  final Uint8List? nanny, feldNanny;
 }
 
 class ComposeOptions {
@@ -19,6 +23,7 @@ class ComposeOptions {
     this.bag = false,
     this.tama = false,
     this.gplay = false,
+    this.nanny = false,
     this.sixWant = false,
     this.sixOff = false,
     this.sixSource,
@@ -37,6 +42,7 @@ class ComposeOptions {
       bag: (f & fBag) != 0,
       tama: (f & fTama) != 0,
       gplay: (f & fGplay) != 0,
+      nanny: nannyHas(rom),
       sixPlanet: s?.planet ?? true,
       sixMenu: s?.fieldMenu ?? true,
       texts: texts,
@@ -49,12 +55,15 @@ class ComposeOptions {
   /// Several saves with field choice; items and Tamapoints; change Tama; play time earns points.
   final bool fields, bag, tama, gplay;
 
+  /// Auto nanny, set on the menu's Tama page (Tropical). Takes the Tama part of the menu with it.
+  final bool nanny;
+
   /// More fields (Tropical / Glacier: all 6 from [sixSource]; Jade Forest: Sky), or take them out.
   final bool sixWant, sixOff;
   final Uint8List? sixSource;
   final bool sixPlanet, sixMenu;
 
-  bool get menuWanted => fields || bag || tama;
+  bool get menuWanted => fields || bag || tama || nanny;
 }
 
 class ComposeError implements Exception {
@@ -115,6 +124,8 @@ Uint8List composeRom(Uint8List src, ComposeOptions o, ComposeAssets a) {
   // 6. the saves stored in the menu, then the old menu out (app.js:2665)
   var saved = feldSlots(src, a.stubFeld);
   rom = feldStrip(rom, embOld, emu);
+  // the nanny comes out after the menu (the menu holds on to the handlers it found) and goes back in before it
+  rom = nannyStrip(rom);
 
   // 15. six fields (app.js:2713)
   if (o.sixOff && sixInfo(rom) != null) {
@@ -148,6 +159,15 @@ Uint8List composeRom(Uint8List src, ComposeOptions o, ComposeAssets a) {
     rom = sixFix(rom);
   }
 
+  if (o.nanny) {
+    if (a.nanny == null || a.feldNanny == null) throw ComposeError('Nanny not built in: its program is missing.');
+    try {
+      rom = nannyApply(rom, a.nanny!);
+    } catch (e) {
+      throw ComposeError('Nanny not built in: ${_msg(e)}');
+    }
+  }
+
   // 17. the menu (app.js:2764); without it the menu stays out
   if (o.menuWanted) {
     final kind = appKind(rom);
@@ -158,7 +178,7 @@ Uint8List composeRom(Uint8List src, ComposeOptions o, ComposeAssets a) {
         FeldOpts(
           fields: o.fields,
           bag: o.bag,
-          tama: o.tama,
+          tama: o.tama || o.nanny,
           gplay: o.gplay,
           saves: true,
           name0: name0,
@@ -167,7 +187,8 @@ Uint8List composeRom(Uint8List src, ComposeOptions o, ComposeAssets a) {
           fieldNames: fieldTexts(rom),
         ),
         saved,
-        FeldEmbedded(stub: a.stubFeld, feld: a.feld, feldS: a.feldS),
+        // no smaller menu to fall back to with the nanny: it has no Nanny page
+        FeldEmbedded(stub: a.stubFeld, feld: o.nanny ? a.feldNanny! : a.feld, feldS: o.nanny ? null : a.feldS),
         emu,
       );
     } catch (e) {

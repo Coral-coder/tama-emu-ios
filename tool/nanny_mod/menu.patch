@@ -6,7 +6,7 @@
  static void big_entry(int y, int sel, const char *name, const char *st, u16 c, u16 stc);
 +/* ---------------- Nanny: the switches the code patched into the game reads (tool/nanny_mod), kept in the
 + * unused end of the settings block: [0] magic, [1] switches, [2] hour, [3] minute of the auto sitter */
-+#define NAN_OFF 0xF10u
++#define NAN_OFF 0xFC0u
 +#define NAN_MAGIC 0x5Au
 +static void nan_clock(u32 h, u32 m, char *s){
 +  u32 h12=h%12u ? h%12u : 12u; int k=0;

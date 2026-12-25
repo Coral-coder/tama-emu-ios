@@ -1,1 +1,1 @@
-SECTIONS { . = 0x100C0000; .text : { *(.text.hook) *(.text*) *(.rodata*) } }
+SECTIONS { . = 0x100FFA00; .text : { *(.text.hook) *(.text*) *(.rodata*) } }
