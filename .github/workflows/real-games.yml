@@ -16,10 +16,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: real-games-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   play:
     runs-on: ubuntu-24.04-arm
