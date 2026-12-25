@@ -296,6 +296,10 @@ Uint8List? paraSettings(ParaSave save, [int? edition]) => setOf(save.pages, (edi
 class ParaPet {
   ParaPet({required this.level, required this.id, required this.stage, required this.hunger, required this.happy, required this.sick});
   final int level, id, stage, hunger, happy, sick;
+  /// The pet's condition byte: 0 well, 1 the game's sitter is there, 2 and up unwell (a cold,
+  /// an injury, dying and so on).
+  bool get withSitter => sick == 1;
+  bool get isSick => sick > 1;
   Map<String, int> toJson() => {'level': level, 'id': id, 'stage': stage, 'hunger': hunger, 'happy': happy, 'sick': sick};
 }
 
@@ -352,7 +356,7 @@ ParaSave paraPetSet(ParaSave save, int edition, {int? level, int? id, int? stage
   if (care) {
     p[t + 0x1C] = 6;
     p[t + 0x1D] = 20;
-    p[t + 0x10] = 0;
+    if (p[t + 0x10] != 1) p[t + 0x10] = 0; // 1 is the game's sitter, not an illness
   }
   final c = crc16arc(p, 4, _page);
   p[0] = c & 255;

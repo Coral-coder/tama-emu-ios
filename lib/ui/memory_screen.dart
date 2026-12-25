@@ -273,7 +273,7 @@ class _MemoryScreenState extends State<MemoryScreen> with SingleTickerProviderSt
     final r = block + rec;
     return [
       (r + 4, 2, 'Pet: character', 0xFFFF),
-      (r + 0x10, 1, 'Pet: sick', 1),
+      (r + 0x10, 1, 'Pet: condition (1 sitter, 2 cold)', 7),
       (r + 0x18, 1, 'Pet: life stage (bits 2 to 4)', 255),
       (r + 0x1C, 1, 'Pet: hunger (0 to 6)', 6),
       (r + 0x1D, 1, 'Pet: happiness (0 to 20)', 20),

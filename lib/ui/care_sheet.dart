@@ -238,7 +238,7 @@ class _GameInsideState extends State<GameInside> {
                 'The settings block (4 KB, kept in flash and worked on in memory at 0x${(pet?.block ?? 0).toRadixString(16).toUpperCase()}). '
                 'Bytes that just changed are lit. Known: +0x0C clock days since 2025, +0x10 clock seconds, '
                 'pet record +0x104 (Land, Water, Sky) / +0x108 (Jade) / +0x114 (Tropical, Glacier, Neon): '
-                '+4 character, +0x10 sickness, +0x18 stage (bits 2-4), +0x1C hunger 0-6, +0x1D happiness 0-20.',
+                '+4 character, +0x10 condition (1 sitter, 2 cold), +0x18 stage (bits 2-4), +0x1C hunger 0-6, +0x1D happiness 0-20.',
                 style: const TextStyle(color: Colors.white60, fontSize: 12),
               ),
               const SizedBox(height: 10),

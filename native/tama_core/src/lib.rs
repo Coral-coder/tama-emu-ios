@@ -321,6 +321,8 @@ const C_APPEL: u16 = 0x1B; // crying for the first care, after hatching
 /// death and dead, 7 ascended. The hired sitter is nothing but this 1: whoever writes over it
 /// sends the sitter away.
 const E_GARDE: u8 = 1;
+/// The time of day at which the sitter leaves.
+const FIN_DE_GARDE: u32 = 19 * 3600;
 const COMPORTEMENTS: [u16; 7] = [C_DODO, C_NORMAL, C_FACHE, C_CONTENT, C_PLEURE, C_MALADE, C_APPEL];
 
 impl Tama {
@@ -780,6 +782,33 @@ impl Tama {
             o += 1;
         }
         None
+    }
+
+    /// The game's own sitter is looking after the pet.
+    fn gardee(&mut self) -> bool {
+        let Some((o, t)) = self.trouver_bloc() else { return false };
+        let r = &self.m.bus.sram.data[o + t..o + t + 0x11];
+        r[0x10] == E_GARDE && (r[4] != 0 || r[5] != 0)
+    }
+
+    /// The game's time of day, in seconds: the settings' clock origin plus the console's counter.
+    fn heure_du_jour(&mut self) -> Option<u32> {
+        let (o, _) = self.trouver_bloc()?;
+        let ram = &self.m.bus.sram.data;
+        let origine = u32::from_le_bytes([ram[o + 16], ram[o + 17], ram[o + 18], ram[o + 19]]);
+        Some(((origine as u64 + self.m.periph.snsys.secondes as u64) % 86400) as u32)
+    }
+
+    /// The console's seconds counter jumps ahead; an alarm that fell due on the way rings.
+    fn sauter(&mut self, seconds: u32) {
+        use emulator::peripherals::SnSysRegisters as Sys;
+        let s = &mut self.m.periph.snsys;
+        let avant = s.secondes;
+        s.secondes = s.secondes.saturating_add(seconds);
+        let echeance = s.read_reg(Sys::ALARME);
+        if echeance != 0 && avant <= echeance && s.secondes > echeance {
+            s.declencher_reveil();
+        }
     }
 
     /// Care kept up by itself (fed, played with, cured, cleaned, cheered up), checked every 10 s
@@ -1505,17 +1534,48 @@ pub unsafe extern "C" fn tama_sync_clock(t: *mut Tama, local_secs_since_2025: u6
 /// counter jumps ahead by it, as the real clock chip keeps counting while the toy sleeps, and a
 /// wake-up alarm that fell due in that time rings. The firmware works out the date (and how hungry
 /// the pet got) from that counter.
+///
+/// With the game's sitter on, one jump past the hour it leaves made the firmware count the whole
+/// time away as neglect (a pet found starved, sick and among poop). So the jump stops just before
+/// that hour, the console is run until the sitter has left, as on the toy, and only then jumps on.
 #[no_mangle]
 pub unsafe extern "C" fn tama_advance(t: *mut Tama, seconds: u32) {
-    use emulator::peripherals::SnSysRegisters as Sys;
-    let t = &mut *t;
-    let s = &mut t.m.periph.snsys;
-    let avant = s.secondes;
-    s.secondes = s.secondes.saturating_add(seconds);
-    let echeance = s.read_reg(Sys::ALARME);
-    if echeance != 0 && avant <= echeance && s.secondes > echeance {
-        s.declencher_reveil();
+    let mut reste = seconds;
+    let jusqu_au_depart = {
+        let t = &mut *t;
+        if t.gardee() {
+            t.heure_du_jour().map(|h| (FIN_DE_GARDE + 86400 - h) % 86400)
+        } else {
+            None
+        }
+    };
+    if let Some(fin) = jusqu_au_depart {
+        if reste.saturating_add(5) > fin {
+            let saut = fin.saturating_sub(5).min(reste);
+            (*t).sauter(saut);
+            reste -= saut;
+            // run until the sitter has left (two minutes of console time at most)
+            let t0 = Instant::now();
+            let mut couru: u64 = 0;
+            let mut parti: u64 = 0; // console time since the sitter left
+            while couru < 120 * CYCLES_PAR_SECONDE as u64 && t0.elapsed() < Duration::from_secs(15) {
+                let fait = tama_run(t, CYCLES_PAR_SECONDE as u64 / 2, 1000);
+                if fait == 0 {
+                    break;
+                }
+                couru += fait;
+                if !(*t).gardee() {
+                    parti += fait;
+                    // three seconds for the firmware to finish seeing the sitter off
+                    if parti >= 3 * CYCLES_PAR_SECONDE as u64 || (*t).saut_de_veille() {
+                        break;
+                    }
+                }
+            }
+            reste = reste.saturating_sub((couru / CYCLES_PAR_SECONDE as u64) as u32);
+        }
     }
+    (*t).sauter(reste);
 }
 
 /// Console cycles skipped while the firmware waited for the screen (TE pin), since the start.
