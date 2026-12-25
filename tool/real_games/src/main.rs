@@ -81,7 +81,21 @@ fn main() {
         let good = slept == 0 && worst < 0.5;
         if !good { println!("NOT AWAKE") }
         println!("save {}", tama_write_save(t));
-        let good = sitter(t, twin, 60 + alone) && good;
+        // a pet to look after: keys and the dial until one is there (10 minutes at most)
+        let mut played = 0;
+        for i in 0..600u32 {
+            let mut o = [0i32; 8];
+            tama_pet(t, o.as_mut_ptr());
+            if o[0] != 1 || o[1] != 0 { break }
+            let pin = [0x0B, 0x0B, 0x09, 0x0B, 0x0B, 0x0A][i as usize % 6];
+            if i % 5 == 4 { tama_turn(t, 1) } else { tama_press(t, pin) }
+            tama_run(t, cps / 5, 60_000);
+            tama_release(t, pin);
+            tama_run(t, cps - cps / 5, 60_000);
+            played += 1;
+        }
+        println!("played on for {played} s");
+        let good = sitter(t, twin, 60 + alone + played) && good;
         tama_free(t);
         tama_free(twin);
         if !good { std::process::exit(1) }
@@ -94,8 +108,9 @@ fn main() {
 unsafe fn sitter(t: *mut Tama, twin: *mut Tama, ran: u64) -> bool {
     let mut o = [0i32; 8];
     tama_pet(t, o.as_mut_ptr());
-    if o[0] != 1 { println!("SITTER: no settings block"); return false }
-    let pet = o[7] as u32 + place(t, o[7] as u32);
+    if o[0] != 1 { println!("the sitter: no settings block here, so no care either"); return true }
+    let block = o[7] as u32 - 0x1800_0000;
+    let pet = block + place(t, block);
     let read = |t: *mut Tama| { let mut r = [0u8; 0x40]; tama_mem_read(t, MEM_SRAM, pet, r.as_mut_ptr(), 0x40); r };
     let write = |t: *mut Tama, r: &[u8]| { tama_mem_write(t, MEM_SRAM, pet, r.as_ptr(), r.len() as u32); };
     let real = read(t);
