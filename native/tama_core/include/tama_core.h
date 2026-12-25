@@ -46,6 +46,8 @@ void tama_mem_unfreeze_all(Tama *t);
 uint64_t tama_waits_skipped(const Tama *t);
 /// Wakes the console from its power-save sleep. 1 when it was asleep.
 int32_t tama_wake(Tama *t);
+/// Keeps the console from its power-save sleep while on (1); no key is pressed for it.
+void tama_stay_awake(Tama *t, int32_t on);
 /// One step of the dial (right 1, left 0), queued and played in console time.
 void tama_turn(Tama *t, int32_t right);
 /// The pet, read live: out[0] found (1/0), [1] character, [2] stage, [3] hunger 0..6,

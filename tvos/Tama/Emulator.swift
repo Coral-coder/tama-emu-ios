@@ -64,6 +64,7 @@ final class Emulator: TamaPlayer {
     height = Int(size[1])
     if tama_sync_clock(t, Emulator.localSeconds()) > 0 { tama_auto_date(t, 180) }
     tama_auto_care(t, Care.withCheer(care.keep))
+    tama_stay_awake(t, 1) // no battery to save here: its screen stays on
     core.lock()
     self.t = t
     core.unlock()

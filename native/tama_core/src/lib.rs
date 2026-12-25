@@ -60,6 +60,11 @@ pub struct Tama {
     bloc: Option<(usize, usize)>, // (RAM offset of the block, offset of the pet in it)
     soins_auto: u32,
     soins_a: u64,
+    /// Kept awake (tama_stay_awake): the next look at the idle timer, and for each place it may be
+    /// at: its last value and for how many seconds it has counted like it.
+    eveil: bool,
+    eveil_a: u64,
+    oisif: [(u16, u8); 4],
     boucle: (u32, u64, u32, u32), // a spin loop (pc, since, hits, frames): waiting for the watchdog
     // a second program behind a boot loader (see `etage2`): (armed, writes of the engine's control
     // register seen, blocks done, instructions since the last block)
@@ -131,6 +136,9 @@ pub extern "C" fn tama_new() -> *mut Tama {
         bloc: None,
         soins_auto: 0,
         soins_a: 0,
+        eveil: false,
+        eveil_a: 0,
+        oisif: [(0, 0); 4],
     }))
 }
 
@@ -251,6 +259,7 @@ pub unsafe extern "C" fn tama_run(t: *mut Tama, cycles: u64, budget_ms: u32) -> 
         t.suivre_la_veille();
         t.tourner();
         t.soigner();
+        t.rester_eveille();
         t.geler();
     }
     done
@@ -782,6 +791,39 @@ impl Tama {
         self.soins(f);
     }
 
+    /// The firmware's idle timer: 16 bits that count 20 a second and start again at 0 with every
+    /// key and every step of the dial; at 600 or 1200, by the scene, the console goes to sleep.
+    /// Water, Land, Sky and Jade have it at the first address, Tropical, Glacier and All lands at
+    /// the second, Neon at the third, My Lab at the fourth (found with the real games: tool/real_games).
+    const OISIF: [usize; 4] = [0x1BFE, 0x1CBE, 0x1376, 0x1712];
+
+    /// Keeps the console awake: once a second the idle timer is looked at, and before it gets far
+    /// it is put back, as if a key had been pressed a moment ago (no key is: the game sees
+    /// nothing). Only a word that counts just like that timer is touched. A console that sleeps
+    /// all the same (another firmware) is woken.
+    fn rester_eveille(&mut self) {
+        if !self.eveil {
+            return;
+        }
+        let now = self.m.cpu.cycles;
+        if now < self.eveil_a {
+            return;
+        }
+        self.eveil_a = now + CYCLES_PAR_SECONDE as u64;
+        for (k, &a) in Self::OISIF.iter().enumerate() {
+            let d = &mut self.m.bus.sram.data;
+            let v = u16::from_le_bytes([d[a], d[a + 1]]);
+            let (avant, suite) = self.oisif[k];
+            let suite = if (18..=22).contains(&v.wrapping_sub(avant)) { suite.saturating_add(1) } else { 0 };
+            self.oisif[k] = (v, suite);
+            if suite >= 8 && v >= 300 {
+                d[a..a + 2].copy_from_slice(&60u16.to_le_bytes());
+                self.oisif[k].0 = 60;
+            }
+        }
+        self.reveiller();
+    }
+
     /// Whether this is the Neon edition (its settings ring at 0xD86000).
     fn est_neon(&self) -> bool {
         let f = &self.m.bus.flash.data;
@@ -1016,6 +1058,8 @@ impl Tama {
         self.auto_prochain = 0;
         self.phase_a = now;
         self.soins_a = now;
+        self.eveil_a = now;
+        self.oisif = [(0, 0); 4];
         if self.auto_relache != 0 {
             self.auto_relache = now + 1;
         }
@@ -1514,6 +1558,16 @@ pub unsafe extern "C" fn tama_boot_awake(t: *mut Tama) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn tama_wake(t: *mut Tama) -> i32 {
     (*t).reveiller() as i32
+}
+
+/// Keeps the console awake while on (1): its power-save sleep never comes, and no key is pressed
+/// for it. 0: it sleeps when left alone, as the toy does.
+#[no_mangle]
+pub unsafe extern "C" fn tama_stay_awake(t: *mut Tama, on: i32) {
+    let t = &mut *t;
+    t.eveil = on != 0;
+    t.eveil_a = 0;
+    t.oisif = [(0, 0); 4];
 }
 
 /// Debugging: the program counter, and the power-off request of the clock block (0x45000300).
