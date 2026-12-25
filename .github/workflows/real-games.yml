@@ -38,4 +38,4 @@ jobs:
           ROM_KEY: ${{ secrets.ROM_KEY }}
         run: tool/roms.sh decrypt
       - name: Play them
-        run: tool/real_games/run.sh 150 paradise-${{ matrix.game }}
+        run: tool/real_games/run.sh awake paradise-${{ matrix.game }}
