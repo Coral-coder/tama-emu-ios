@@ -130,6 +130,9 @@ final class TamaSeat {
     note = nil
     game = id
     turn += 1
+    // without its ROM nothing can be played here yet: the game stays where it is until it came
+    if let g = list.first(where: { $0.id == id }), files.dump(id, g.rom) == nil { return need(g) }
+    files.want(nil)
     if let b = cloud.claim(id) {
       waiting = b
       stage = .coming(name(id), b.name)
@@ -159,11 +162,9 @@ final class TamaSeat {
     g.save = Data()
     files.remember(g)
     guard let dump = files.dump(id, g.rom) else {
-      stage = .rom(g.name)
-      files.want(id)
-      return
+      cloud.place(id, .left)
+      return need(g)
     }
-    files.want(nil)
     if let why = player?.start(g, dump: dump, save: files.saveFile(id)) {
       cloud.place(id, .left)
       note = why
@@ -175,8 +176,17 @@ final class TamaSeat {
     stage = .playing(id)
   }
 
-  /// The ROM arrived.
-  func romCame(_ id: String) { if game == id, case .rom = stage { begin(id) } }
+  private func need(_ g: CloudTama.Record) {
+    stage = .rom(g.name)
+    files.want(g.id)
+  }
+
+  /// The ROM arrived: now the game comes here.
+  func romCame(_ id: String) {
+    guard game == id, case .rom = stage else { return }
+    game = nil
+    open(id)
+  }
 
   /// Back to the list.
   func leave() {
@@ -187,6 +197,7 @@ final class TamaSeat {
   /// Stops: the last save goes out, and the game is free for others.
   private func close() {
     guard let id = game else { return }
+    if case .rom = stage { return }
     if playing != nil {
       player?.stop()
       saved()
@@ -210,6 +221,13 @@ final class TamaSeat {
     rest()
   }
 
+  /// What was wanted cannot be done.
+  func fail(_ why: String) {
+    if game != nil { close() }
+    note = why
+    rest()
+  }
+
   /// Another way of looking after it was chosen here.
   func choose(keep: UInt32, nanny: Bool) {
     guard let id = playing, var g = files.games().first(where: { $0.id == id }), let d = files.save(id) else { return }
@@ -229,6 +247,7 @@ final class TamaSeat {
       }
       return
     }
+    if case .rom = stage { return } // not here yet, wherever it is meanwhile
     if let by = cloud.taken(id) {
       let n = name(id)
       close()

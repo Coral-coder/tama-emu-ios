@@ -1,7 +1,7 @@
 import Foundation
 // Checks how one Tama is kept in step on several devices (ios/Shared/CloudTama.swift) and how its
 // melody is played (ios/Shared/Melody.swift). Run by the workflows:
-//   swiftc -o check ios/Shared/{TvWire,CloudTama,TamaSeat,Melody}.swift ios/check/main.swift
+//   swiftc -o check ios/Shared/{TvWire,CloudTama,TamaSeat,RelayBox,Melody}.swift ios/check/main.swift
 
 var failures = 0, passed = 0
 func check(_ c: Bool, _ w: @autoclosure () -> String, line: Int = #line) { if c { passed += 1 } else { failures += 1; if failures < 30 { print("FAIL line \(line): \(w())") } } }
@@ -67,12 +67,27 @@ do { // both open at once, no internet on one: the longer played goes on, the ot
   check(number(a.file!) == 12 && number(b.file!) == 12, "\(number(a.file!)) \(number(b.file!))"); check(b.aside == [21] && a.aside == [21], "\(a.aside) \(b.aside)")
   b.play(30); settle([a, b]); a.look(); check(number(a.file!) == 30, "one line again"); a.look(); b.look(); check(a.aside == [21] && b.aside == [21], "put aside once")
 }
+do { // the game is reset by hand on one device: it starts anew everywhere
+  let s = Sky(); let a = Device("a", s, save(1)), b = Device("b", s); a.open(); a.play(2); settle([a, b]); b.open(); b.play(3); settle([a, b]); a.look(); a.file = nil; a.tama.reset("neon"); a.look(); check(a.file == nil, "stays reset")
+  a.play(50); settle([a, b]); b.look(); check(b.file.map(number) == 50 && b.aside.isEmpty, "\(b.file.map(number) ?? 0) \(b.aside)")
+}
 do { // the TV's files were cleared: its own last save is still in iCloud
   let s = Sky(); let a = Device("tv", s, save(1)); a.open(); a.play(2); a.file = nil; a.look(); check(a.file.map(number) == 2, "comes back")
 }
 do { // broken bytes are nobody's Tama
   let s = Sky(); let a = Device("a", s, save(1)), b = Device("b", s); a.open(); a.play(2); settle([a, b]); var r = facts; r.version.saves = ["x": 99]; r.save = Packed.make(Data("TAMASAVE".utf8))
   b.box.here["save/x/neon"] = try! JSONEncoder().encode(r); b.box.here["save/y/neon"] = Data([1, 2, 3]); b.open(); check(b.file.map(number) == 2, "whole ones only")
+}
+do { // the quick ways beside iCloud: the last written counts, whichever way it came
+  let s = Sky(), a = Copy(s), b = Copy(s), c = Copy(s), kept = Shelf(); var t = 100.0; let A = RelayBox(sky: a, home: Shelf(), clock: { t }), B = RelayBox(sky: b, home: kept, clock: { t }), C = RelayBox(sky: c, home: Shelf(), clock: { t })
+  func d(_ x: String) -> Data { Data(x.utf8) }; var way: [(String, Data)] = []; var news = 0; B.onNews = { news += 1 }
+  A.set(d("1"), "save/a/neon"); A.link("b") { k, v in way.append((k, v)) }; check(way.count == 1, "told what there is"); t = 101; A.set(d("2"), "save/a/neon"); A.set(d("x"), "tv/a"); check(way.count == 3, "and what comes")
+  C.link("b") { B.hear($0, $1, from: "c") }; B.link("c") { C.hear($0, $1, from: "b") }
+  B.hear(way[1].0, way[1].1, from: "a"); check(B.get("save/a/neon") == d("2") && news == 1, "at once"); B.hear(way[0].0, way[0].1, from: "a"); check(B.get("save/a/neon") == d("2") && news == 1, "an older one does not come back"); check(C.get("save/a/neon") == d("2"), "passed on")
+  B.hear(way[2].0, way[2].1, from: "a"); check(B.get("tv/a") == nil, "only saves and who has them")
+  check(RelayBox(sky: b, home: kept, clock: { t }).get("save/a/neon") == d("2"), "still there after a restart")
+  a.travel(&g, all: true); b.travel(&g, all: true); check(B.get("save/a/neon") == d("2"), "iCloud says the same"); t = 50; A.set(d("3"), "save/a/neon"); a.travel(&g, all: true); b.travel(&g, all: true); check(B.get("save/a/neon") == d("3"), "a clock that was set back does no harm")
+  B.set(d("mine"), "has/b/neon"); B.set(nil, "has/b/neon"); check(B.get("has/b/neon") == nil, "gone")
 }
 // anything at all, in any order, on three devices: nothing is lost, nothing goes back, all end up the same
 for round in 0..<3000 {

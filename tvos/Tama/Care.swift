@@ -44,6 +44,4 @@ enum Care {
 struct CareChoice: Codable, Equatable {
   var nanny = false
   var keep: UInt32 = 0
-  /// What the iPhone had set when this was chosen here: a new choice there counts again.
-  var phone: UInt32 = 0
 }

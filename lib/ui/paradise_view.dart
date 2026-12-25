@@ -400,7 +400,7 @@ class _ParadiseViewState extends State<ParadiseView> {
                   final err = await WatchLink.instance.syncAll();
                   if (context.mounted) {
                     ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(err ?? 'Sent to your Apple Watch: open Tama there and it continues. Its save comes back here when you put the watch down.')));
+                        .showSnackBar(SnackBar(content: Text(err ?? 'Open Tama on your Apple Watch: it goes on there.')));
                   }
                 case 'reset':
                   final ok = await showDialog<bool>(

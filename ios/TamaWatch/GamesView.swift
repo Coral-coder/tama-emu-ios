@@ -1,54 +1,54 @@
 import SwiftUI
 
-/// The games the phone sent; tap one to play it.
+/// The games; tap one to play it here. The last one goes on by itself.
 struct GamesView: View {
-  @EnvironmentObject var library: WatchLibrary
-  @ObservedObject var console = Console.shared
-  @State private var path: [String] = []
-  @State private var opened = false
+  @EnvironmentObject var seat: OneSeat
+
+  private var path: Binding<[String]> {
+    Binding(get: { seat.game.map { [$0] } ?? [] }, set: { p in if let id = p.last { seat.open(id) } else { seat.leave() } })
+  }
 
   var body: some View {
-    NavigationStack(path: $path) {
+    NavigationStack(path: path) {
       List {
-        if library.games.isEmpty {
-          Text("Play a game on your iPhone: it comes here by itself, with its save, the next time the phone goes to the background.")
+        if let n = seat.note { Text(n).font(.footnote) }
+        if seat.games.isEmpty {
+          Text("Play a game on your iPhone: your Tama is here too then.")
             .font(.footnote)
             .foregroundStyle(.secondary)
         }
-        ForEach(library.games) { g in
-          NavigationLink(value: g.id) {
-            Text(g.name.replacingOccurrences(of: "Tamagotchi Paradise · ", with: ""))
-          }
-        }
-        if !library.status.isEmpty {
-          Text(library.status).font(.caption2).foregroundStyle(.secondary)
+        ForEach(seat.games, id: \.id) { g in
+          NavigationLink(value: g.id) { Text(g.name) }
         }
       }
       .navigationTitle("Tama")
-      // straight into the last game: no menus to get it running
-      .onAppear { openLast() }
-      .onChange(of: library.games) { _ in openLast() }
-      .navigationDestination(for: String.self) { id in
-        if let g = library.games.first(where: { $0.id == id }) {
-          GameView(game: g)
+      .navigationDestination(for: String.self) { _ in
+        switch seat.stage {
+        case .playing: GameView()
+        case .coming(let name, let from): Waiting(name: name, why: "On its way from your \(from)")
+        case .rom(let name): Waiting(name: name, why: "The game is on its way from your iPhone. Open Tama there if it takes long.")
+        default: Color.black
         }
       }
     }
   }
 }
 
-extension GamesView {
-  fileprivate func openLast() {
-    guard !opened, path.isEmpty, let id = UserDefaults.standard.string(forKey: "lastGame"),
-          library.games.contains(where: { $0.id == id }) else { return }
-    opened = true
-    path = [id]
+struct Waiting: View {
+  let name: String
+  let why: String
+
+  var body: some View {
+    VStack(spacing: 8) {
+      Text(name).font(.headline)
+      Text(why).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+      ProgressView()
+    }
   }
 }
 
 /// The game, full screen: the picture, ghost A / B / C and push buttons over it, the crown as the dial.
 struct GameView: View {
-  let game: WatchGame
   @ObservedObject var console = Console.shared
   @State private var crown: Double = 500
   @State private var lastCrown: Double = 500
@@ -66,8 +66,6 @@ struct GameView: View {
             .interpolation(.none)
             .aspectRatio(1, contentMode: .fit)
             .frame(width: geo.size.width, height: geo.size.height)
-        } else if let e = console.error {
-          Text(e).font(.footnote).multilineTextAlignment(.center)
         } else {
           ProgressView()
         }
@@ -127,8 +125,6 @@ struct GameView: View {
       lastCrown = v
       for _ in 0..<min(abs(steps), 8) { console.turn(steps > 0) }
     }
-    .onAppear { console.play(game) }
-    .onDisappear { console.stop() }
     .navigationBarBackButtonHidden(false)
   }
 }

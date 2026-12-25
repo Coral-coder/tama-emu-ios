@@ -3,7 +3,7 @@ import UIKit
 
 /// The running Paradise: the native core (the iPhone's and the Watch's), paced to real time on a
 /// thread of its own.
-final class Emulator: TamaPlayer {
+final class Emulator: SeatPlayer {
   static let pinA: UInt32 = 0x09, pinB: UInt32 = 0x0B, pinC: UInt32 = 0x0A, pinWheel: UInt32 = 0x08
 
   /// Called on the main queue: a new picture; the game wrote its save; the console stopped.
@@ -45,7 +45,7 @@ final class Emulator: TamaPlayer {
     return UInt64(max(0, now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: now)) - 1_735_689_600))
   }
 
-  func start(_ s: Stay, dump: URL, save: URL) -> String? {
+  func start(_ s: CloudTama.Record, dump: URL, save: URL) -> String? {
     stop()
     guard let t = tama_new() else { return "The emulator did not start." }
     let r = tama_load(t, dump.path, s.key, 1)
@@ -63,6 +63,7 @@ final class Emulator: TamaPlayer {
     width = Int(size[0])
     height = Int(size[1])
     if tama_sync_clock(t, Emulator.localSeconds()) > 0 { tama_auto_date(t, 180) }
+    care = CareChoice(nanny: s.nanny, keep: s.keep)
     tama_auto_care(t, Care.withCheer(care.keep))
     tama_stay_awake(t, 1) // no battery to save here: its screen stays on
     core.lock()

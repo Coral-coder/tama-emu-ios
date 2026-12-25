@@ -57,7 +57,7 @@ jobs:
         run: |
           swiftc -o "$RUNNER_TEMP/check" ios/Shared/TvWire.swift tvos/Tama/TamaStore.swift tvos/Tama/TamaSession.swift tvos/Tama/PadTracker.swift tvos/Tama/Care.swift tvos/check/main.swift
           "$RUNNER_TEMP/check"
-          swiftc -O -o "$RUNNER_TEMP/shared" ios/Shared/TvWire.swift ios/Shared/CloudTama.swift ios/Shared/TamaSeat.swift ios/Shared/Melody.swift ios/check/main.swift
+          swiftc -O -o "$RUNNER_TEMP/shared" ios/Shared/TvWire.swift ios/Shared/CloudTama.swift ios/Shared/TamaSeat.swift ios/Shared/RelayBox.swift ios/Shared/Melody.swift ios/check/main.swift
           "$RUNNER_TEMP/shared"
 
       - name: Build for the simulator

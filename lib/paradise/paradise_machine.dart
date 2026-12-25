@@ -246,6 +246,8 @@ class ParadiseMachine extends ChangeNotifier {
   static const int _soundAheadUs = 90000;
   double? _clockOffsetUs; // phone time minus console time
 
+  // (iOS: the platform's player follows the console's clock itself, ios/Shared/Melody.swift)
+  int _notesUs = -1 << 40; // when the last note came
   void _play(ParadiseHandle h, int nowUs) {
     final events = h.noteEvents();
     if (!sound || _bg) {
@@ -254,6 +256,14 @@ class ParadiseMachine extends ChangeNotifier {
       return;
     }
     final cps = core.cyclesPerSecond * speed;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (events.isNotEmpty) _notesUs = nowUs;
+      if (events.isNotEmpty || nowUs - _notesUs < 3000000) {
+        _toneOn = true;
+        NativeBridge.notes([for (final (at, _) in events) at / cps], [for (final (_, hz) in events) hz], h.clock() / cps);
+      }
+      return;
+    }
     final consoleUs = h.clock() / cps * 1e6;
     final off = nowUs - consoleUs;
     final was = _clockOffsetUs;
@@ -414,9 +424,16 @@ class ParadiseMachine extends ChangeNotifier {
     return null;
   }
 
+  /// The save was written; it was played for so many seconds since the time before.
+  void Function(double played)? onSaved;
+  final Stopwatch _sinceSave = Stopwatch()..start();
+
   void save() {
     try {
-      _h?.writeSave();
+      if (_h?.writeSave() != 1) return;
+      final played = _sinceSave.elapsedMilliseconds / 1000;
+      _sinceSave.reset();
+      onSaved?.call(played);
     } catch (e) {
       debugPrint('paradise save: $e');
     }

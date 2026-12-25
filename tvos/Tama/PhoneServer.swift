@@ -2,7 +2,7 @@ import Foundation
 import Network
 
 /// Where the iPhone comes in: a listener on the home network that only takes a connection made
-/// with the key from the code on this TV.
+/// with this TV's key (the iPhone has it from iCloud).
 final class PhoneServer {
   let pairing: TvPairing
   private var listener: NWListener?
@@ -14,7 +14,7 @@ final class PhoneServer {
   var onConnected: ((@escaping (TvMessage) -> Void) -> Void)?
   var onMessage: ((TvMessage) -> Void)?
   var onGone: (() -> Void)?
-  /// The port changed (the code shows it).
+  /// It listens; the port may be another one.
   var onReady: (() -> Void)?
   private(set) var port: UInt16 = TvPairing.port
 

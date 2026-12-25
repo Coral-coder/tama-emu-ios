@@ -81,6 +81,8 @@ final class CloudTama {
     var print: UInt64 = 0
     /// Saves that were put aside already.
     var aside: [Version] = []
+    /// The game was reset here: it starts anew, and the saves from before do not come back.
+    var reset = false
   }
 
   private static func print(_ d: Data) -> UInt64 { d.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 } }
@@ -218,10 +220,23 @@ final class CloudTama {
     guard TvSave.whole(save) else { return }
     var m = mine(facts.id)
     m.print = CloudTama.print(save)
+    m.reset = false
     m.version.saves[me, default: 0] += 1
     m.version.played += max(0, played)
     setMine(facts.id, m)
     send(save, facts, m.version)
+  }
+
+  /// The game's save was thrown away here by hand: what there was until now is over everywhere.
+  func reset(_ id: String) {
+    var m = mine(id)
+    for (_, r) in records(id) { m.version = m.version.with(r.version) }
+    m.version.saves[me, default: 0] += 1
+    m.print = 0
+    m.reset = true
+    setMine(id, m)
+    box.set(nil, "save/\(me)/\(id)")
+    box.sync()
   }
 
   /// The save as it is here, with its facts: sent when the game is opened (so the others know of
@@ -239,6 +254,7 @@ final class CloudTama {
     if m.print != p {
       m.version.saves[me, default: 0] += 1
       m.print = p
+      m.reset = false
       setMine(id, m)
     }
     return m
@@ -267,6 +283,7 @@ final class CloudTama {
     let whole = here.flatMap { TvSave.whole($0) ? $0 : nil }
     // this device's own word counts only when its save was cleared (tvOS does that)
     var all = records(id).filter { $0.device != me || whole == nil }.map(\.record)
+    if whole == nil, mine(id).reset { all.removeAll { mine(id).version.holds($0.version) } }
     guard let sample = all.first else { return nil }
     var own: Record?
     var m = whole.map { known(id, $0) } ?? mine(id)

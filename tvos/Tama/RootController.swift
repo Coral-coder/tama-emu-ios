@@ -1,18 +1,26 @@
-import CoreImage
 import GameController
 import UIKit
 
-/// The one screen of the app: the code for the iPhone, the list of games, or the game.
+/// The one screen of the app: the game, or the list of games.
 ///
 /// The remote in the game: the pad's left edge, middle and right edge are A, B and C; a finger
 /// going round the pad turns the dial (its upper and lower edge turn it one click); Play/Pause
-/// pushes the dial in; a swipe straight down opens the care (the nanny); Back gives the Tama back
-/// and shows the games.
+/// pushes the dial in; a swipe straight down opens the care (the nanny); Back leaves the game and
+/// shows the games.
 final class RootController: UIViewController {
   private let store = TamaStore()
   private let emulator = Emulator()
-  private lazy var session = TamaSession(store: store, player: emulator)
+  private let home = HomeBox()
+  private lazy var box: RelayBox = {
+    let changed = { [weak self] () -> Void in self?.seat.changed() }
+    #if DEBUG
+      if let f = UserDefaults.standard.string(forKey: "cloud") { return RelayBox(sky: FolderBox(f, changed: changed), home: home) }
+    #endif
+    return RelayBox(sky: SkyBox(changed: changed), home: home)
+  }()
+  private lazy var seat = TamaSeat(cloud: CloudTama(me: home.me, name: "Apple TV", box: box, memory: home), player: emulator, files: store, bold: true)
   private lazy var server = PhoneServer(store.pairing())
+  private var phone: ((TvMessage) -> Void)?
   private let pad = PadTracker()
   private var page: UIView?
   private var first: UIView? // the game at the top of the list
@@ -25,15 +33,25 @@ final class RootController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .black
-    session.onChange = { [weak self] in self?.show() }
+    seat.onChange = { [weak self] in self?.show() }
     emulator.onPicture = { [weak self] im in self?.game.picture = im }
-    emulator.onSaved = { [weak self] in self?.session.saved() }
+    emulator.onSaved = { [weak self] in self?.seat.saved() }
     emulator.onNanny = { [weak self] did in self?.saying.say(did) }
-    emulator.onStopped = { [weak self] in self?.session.broke("The console stopped.") }
-    server.onReady = { [weak self] in self?.show() }
-    server.onConnected = { [weak self] send in self?.session.phoneConnected(send) }
-    server.onMessage = { [weak self] m in self?.session.phoneSaid(m) }
-    server.onGone = { [weak self] in self?.session.phoneGone() }
+    emulator.onStopped = { [weak self] in self?.seat.broke("The console stopped.") }
+    store.onWant = { [weak self] in self?.ask() }
+    server.onReady = { [weak self] in self?.tellWhere() }
+    server.onConnected = { [weak self] send in
+      self?.phone = send
+      // what this TV and the iPhone write into iCloud they also tell each other here, at once
+      self?.box.link("phone") { k, v in send(TvMessage("key", ["key": k], body: v)) }
+      self?.ask()
+    }
+    server.onMessage = { [weak self] m in self?.phoneSaid(m) }
+    server.onGone = { [weak self] in
+      self?.phone = nil
+      self?.box.link("phone", nil)
+    }
+    box.onNews = { [weak self] in self?.seat.changed() }
     NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] n in
       if let c = n.object as? GCController { self?.follow(c) }
     }
@@ -62,11 +80,11 @@ final class RootController: UIViewController {
     loadViewIfNeeded()
     closing += 1
     server.start()
-    session.open()
+    seat.appear()
     show()
   }
 
-  /// The Tama goes back to the iPhone before the TV app sleeps.
+  /// The last save goes out before the TV app sleeps.
   func close() {
     closing += 1
     let mine = closing
@@ -77,10 +95,36 @@ final class RootController: UIViewController {
       UIApplication.shared.endBackgroundTask(task)
       task = .invalid
     }
-    task = UIApplication.shared.beginBackgroundTask(withName: "tama.home") { finish() }
-    session.close { DispatchQueue.main.async { finish() } }
-    // no answer: the save stays remembered here and goes over next time
-    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { finish() }
+    task = UIApplication.shared.beginBackgroundTask(withName: "tama.save") { finish() }
+    seat.disappear()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { finish() } // iCloud takes it from here
+  }
+
+  // ---- the iPhone, for a game's ROM ----
+
+  /// Where this TV is on the home network, for the iPhone.
+  private func tellWhere() {
+    var p = server.pairing
+    p.host = PhoneServer.address()
+    p.port = server.port
+    guard let u = p.url.map({ Data($0.absoluteString.utf8) }), box.get("tv/" + p.id) != u else { return }
+    box.set(u, "tv/" + p.id)
+    box.sync()
+  }
+
+  private func ask() {
+    if let id = store.wanted { phone?(TvMessage("rom", ["id": id])) }
+  }
+
+  private func phoneSaid(_ m: TvMessage) {
+    if m.type == "key", let k = m.string("key"), let v = m.body { return box.hear(k, v, from: "phone") }
+    guard m.type == "rom", let id = m.string("id"), let rev = m.string("rev"), let d = m.body else { return }
+    if store.putDump(id, rev: rev, d) {
+      seat.romCame(id)
+    } else {
+      store.dropDump(id)
+      seat.fail("This Apple TV has no room for the game.")
+    }
   }
 
   // ---- what is on the screen ----
@@ -92,40 +136,36 @@ final class RootController: UIViewController {
       saying.quiet()
     }
     let what: String
-    switch session.stage {
+    switch seat.stage {
     case .playing(let id): what = "play " + id
-    case .fetching(let name): what = "fetch \(name) \(session.note ?? "")"
-    case .games: what = "games \(session.games.map { $0.id + $0.name }) \(session.note ?? "")"
-    case .waiting: what = "wait \(session.connected) \(server.port) \(PhoneServer.address()) \(session.note ?? "")"
+    case .coming(let name, let from): what = "coming \(name) \(from)"
+    case .rom(let name): what = "rom \(name)"
+    case .games: what = "games \(seat.list.map { $0.id + $0.name }) \(seat.note ?? "")"
+    case .empty: what = "empty \(SkyBox.signedIn) \(seat.note ?? "")"
     }
     guard what != shown else { return }
     shown = what
     let new: UIView
     first = nil
-    switch session.stage {
-    case .playing(let id):
+    switch seat.stage {
+    case .playing:
       game.picture = nil
       new = game
-      if let s = store.stay(id) { emulator.care = store.care(id, phone: s.care) }
-    case .fetching(let name):
-      let v = stack([label(name, 64, .bold), label(session.note ?? "On its way from your iPhone", 34)])
-      if session.note == nil {
-        let w = UIActivityIndicatorView(style: .large)
-        w.startAnimating()
-        v.addArrangedSubview(w)
-      }
-      new = v
+    case .coming(let name, let from):
+      new = busy(name, "On its way from your \(from)")
+    case .rom(let name):
+      new = busy(name, "Open Tama on your iPhone, on the same Wi-Fi as this Apple TV. The game itself comes over once; after that this TV has it.")
     case .games:
-      var rows: [UIView] = session.games.map { g in
+      var rows: [UIView] = seat.list.map { g in
         let b = UIButton(type: .system)
         b.setTitle(g.name, for: .normal)
         b.titleLabel?.font = .systemFont(ofSize: 40, weight: .semibold)
-        b.addAction(UIAction { [weak self] _ in self?.session.play(g.id) }, for: .primaryActionTriggered)
+        b.addAction(UIAction { [weak self] _ in self?.seat.open(g.id) }, for: .primaryActionTriggered)
         b.widthAnchor.constraint(equalToConstant: 760).isActive = true
         return b
       }
       first = rows.first
-      if let n = session.note { rows.insert(label(n, 34), at: 0) }
+      if let n = seat.note { rows.insert(label(n, 34), at: 0) }
       let list = stack(rows)
       let scroll = UIScrollView()
       list.translatesAutoresizingMaskIntoConstraints = false
@@ -142,20 +182,9 @@ final class RootController: UIViewController {
         middle,
       ])
       new = scroll
-    case .waiting:
-      if session.connected {
-        new = stack([label("Tama", 64, .bold), label(session.note ?? "Start a game in Tama on your iPhone first.", 34)])
-      } else {
-        let v = stack([label("Tama", 64, .bold), label(session.note ?? "Scan this with your iPhone's camera, or open Tama on it if you did before.", 34)])
-        if let im = code() {
-          let q = UIImageView(image: im)
-          q.layer.magnificationFilter = .nearest
-          q.widthAnchor.constraint(equalToConstant: 460).isActive = true
-          q.heightAnchor.constraint(equalToConstant: 460).isActive = true
-          v.addArrangedSubview(q)
-        }
-        new = v
-      }
+    case .empty:
+      let why = SkyBox.signedIn ? "Open Tama on your iPhone. Your Tama comes here through iCloud." : "This Apple TV is not signed in to iCloud. Your Tama comes here through iCloud."
+      new = stack([label("Tama", 64, .bold), label(seat.note ?? why, 34)])
     }
     page?.removeFromSuperview()
     page = new
@@ -211,38 +240,21 @@ final class RootController: UIViewController {
     return s
   }
 
-  /// The code the iPhone's camera reads.
-  private func code() -> UIImage? {
-    var p = server.pairing
-    p.host = PhoneServer.address()
-    p.port = server.port
-    guard let u = p.url, let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
-    f.setValue(Data(u.absoluteString.utf8), forKey: "inputMessage")
-    f.setValue("M", forKey: "inputCorrectionLevel")
-    guard let o = f.outputImage, let im = CIContext().createCGImage(o, from: o.extent) else { return nil }
-    // a white edge, which cameras need around a code
-    let n = CGFloat(im.width) + 8
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    return UIGraphicsImageRenderer(size: CGSize(width: n, height: n), format: format).image { c in
-      UIColor.white.setFill()
-      c.fill(CGRect(x: 0, y: 0, width: n, height: n))
-      UIImage(cgImage: im).draw(in: CGRect(x: 4, y: 4, width: n - 8, height: n - 8))
-    }
+  private func busy(_ title: String, _ what: String) -> UIView {
+    let w = UIActivityIndicatorView(style: .large)
+    w.startAnimating()
+    return stack([label(title, 64, .bold), label(what, 34), w])
   }
 
   // ---- the care ----
 
   private func openCare() {
-    guard care == nil, case .playing(let id) = session.stage else { return }
+    guard care == nil, inGame else { return }
     emulator.releaseAll()
     mine.removeAll()
-    let phone = store.stay(id)?.care ?? 0
     let p = CarePanel(choice: emulator.care, pet: { [emulator] in emulator.pet() }, look: { [emulator] in emulator.look(after: $0) }) { [weak self] c in
-      var c = c
-      c.phone = phone
       self?.emulator.care = c
-      self?.store.setCare(id, c)
+      self?.seat.choose(keep: c.keep, nanny: c.nanny)
     }
     care = p
     game.covered = true
@@ -266,13 +278,15 @@ final class RootController: UIViewController {
   // ---- the remote ----
 
   private var inGame: Bool {
-    if case .playing = session.stage { return true }
+    if case .playing = seat.stage { return true }
     return false
   }
 
   private var fetching: Bool {
-    if case .fetching = session.stage { return true }
-    return false
+    switch seat.stage {
+    case .coming, .rom: return true
+    default: return false
+    }
   }
 
   private static let keys: [UIPress.PressType: UInt32] = [
@@ -324,7 +338,7 @@ final class RootController: UIViewController {
       mine.remove(p)
       others.remove(p)
       if let pin = RootController.keys[p.type] { emulator.release(pin) }
-      if p.type == .menu, back { if care != nil { closeCare() } else { session.leave() } }
+      if p.type == .menu, back { if care != nil { closeCare() } else { seat.leave() } }
     }
     return others
   }
