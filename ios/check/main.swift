@@ -1,7 +1,7 @@
 import Foundation
 // Checks how one Tama is kept in step on several devices (ios/Shared/CloudTama.swift) and how its
 // melody is played (ios/Shared/Melody.swift). Run by the workflows:
-//   swiftc -o check ios/Shared/{TvWire,CloudTama,Melody}.swift ios/check/main.swift
+//   swiftc -o check ios/Shared/{TvWire,CloudTama,TamaSeat,Melody}.swift ios/check/main.swift
 
 var failures = 0, passed = 0
 func check(_ c: Bool, _ w: @autoclosure () -> String, line: Int = #line) { if c { passed += 1 } else { failures += 1; if failures < 30 { print("FAIL line \(line): \(w())") } } }
@@ -39,7 +39,7 @@ final class Device {
   let box: Copy; let shelf = Shelf(); let tama: CloudTama; var file: Data?; var aside: [UInt32] = []
   init(_ n: String, _ s: Sky, _ f: Data? = nil) { box = Copy(s); file = f; tama = CloudTama(me: n, name: n, box: box, memory: shelf); tama.putAside = { [unowned self] _, d, _ in aside.append(number(d)) } }
   /// Opens the game: takes the newest.
-  func open() { tama.claim("neon"); look() }
+  func open() { _ = tama.claim("neon"); look() }
   func look() { if let r = tama.newer("neon", here: file) { file = Packed.open(r.save) } }
   func play(_ v: UInt32, _ secs: Double = 60, at: UInt32 = 1000) { file = save(v, at: at); tama.saved(file!, facts, played: secs) }
 }
@@ -51,7 +51,7 @@ do { // the phone has the Tama already; TV and Watch have none
   phone.open(); check(number(phone.file!) == 5, "its own stays"); phone.play(6); settle([phone, tv, watch])
   tv.open(); check(tv.file.map(number) == 6, "the TV has it"); settle([phone, tv, watch])
   check(phone.tama.taken("neon") == "tv", "the phone hears of it"); check(tv.tama.taken("neon") == nil, "the TV has it")
-  phone.play(7); phone.tama.release("neon"); settle([phone, tv]); tv.look(); check(number(tv.file!) == 7, "the phone's last save counts")
+  phone.play(7); phone.tama.place("neon", .left); settle([phone, tv]); tv.look(); check(number(tv.file!) == 7, "the phone's last save counts")
   tv.play(8); settle([phone, tv, watch]); watch.open(); check(watch.file.map(number) == 8, "the Watch goes on"); phone.look(); check(number(phone.file!) == 8, "and the phone")
   check(phone.aside.isEmpty && tv.aside.isEmpty && watch.aside.isEmpty, "nothing was put aside")
   phone.file = save(3); phone.look(); check(number(phone.file!) == 3, "a backup restored here is new, not old"); phone.play(4); settle([phone, tv]); tv.look(); check(number(tv.file!) == 4, "and goes to the others")
@@ -89,6 +89,53 @@ for round in 0..<3000 {
   let end = Set(all.map { $0.file.map(number) ?? 0 }); check(end.count == 1, "round \(round): \(end)")
   let kept = all.reduce(line(end.first!)) { $0.union($1.aside.reduce(Set()) { $0.union(line($1)) }) }
   check((1...next).allSatisfy { kept.contains($0) }, "round \(round): lost \((1...next).filter { !kept.contains($0) }) of \(next), ended \(end)")
+}
+
+// ---- the seat: TV and Watch, with an iPhone beside them ----
+
+/// Time that passes only when the test says so.
+final class Clock { var t = 0.0; var due: [(Double, () -> Void)] = []
+  func pass(_ s: Double) { t += s; while let i = due.firstIndex(where: { $0.0 <= t }) { due.remove(at: i).1() } } }
+final class Room: SeatPlayer, SeatFiles { let tama: CloudTama; let box: Copy; let shelf = Shelf(); var seat: TamaSeat!; let clock: Clock
+  var saves: [String: Data] = [:]; var known: [String: CloudTama.Record] = [:]; var roms: [String: String] = [:]; var wanted: String?; var on: String?; var starts: [UInt32] = []; var unsaved: UInt32?
+  init(_ n: String, _ s: Sky, _ c: Clock, bold: Bool) { box = Copy(s); clock = c; tama = CloudTama(me: n, name: n == "tv" ? "Apple TV" : "Apple Watch", box: box, memory: shelf)
+    seat = TamaSeat(cloud: tama, player: self, files: self, bold: bold, now: { c.t }, later: { d, f in c.due.append((c.t + d, f)) }) }
+  func start(_ g: CloudTama.Record, dump: URL, save: URL) -> String? { check(on == nil, "one at a time"); on = g.id; starts.append(number(saves[g.id]!)); return nil }
+  func stop() { if let u = unsaved, let id = on { saves[id] = save(u); unsaved = nil }; on = nil }
+  func games() -> [CloudTama.Record] { Array(known.values) }; func remember(_ g: CloudTama.Record) { known[g.id] = g }
+  func save(_ id: String) -> Data? { saves[id] }; func put(_ id: String, _ d: Data) { check(on == nil, "never under a running game"); saves[id] = d }
+  func saveFile(_ id: String) -> URL { URL(fileURLWithPath: "/" + id) }; func dump(_ id: String, _ rom: String) -> URL? { roms[id] == rom ? URL(fileURLWithPath: "/d") : nil }; func want(_ id: String?) { wanted = id }
+  func plays(_ v: UInt32) { saves["neon"] = save(v); seat.saved() }
+  private func save(_ v: UInt32) -> Data { main.save(v) } }
+enum main { static func save(_ v: UInt32) -> Data { var b = Data("TAMASAVE".utf8); func w(_ x: UInt32) { b.append(contentsOf: [UInt8(x & 255), UInt8(x >> 8 & 255), UInt8(x >> 16 & 255), UInt8(x >> 24 & 255)]) }; w(3); w(2000 + v); w(0); w(7); w(6); w(1); w(0); w(1); w(0xEFE); w(4); w(v); return b } }
+func world() -> (Sky, Clock, Device, Room, Room, () -> Void) { let s = Sky(), c = Clock(); let ph = Device("phone", s, save(1)), tv = Room("tv", s, c, bold: true), w = Room("watch", s, c, bold: false)
+  tv.roms["neon"] = "r1"; w.roms["neon"] = "r1"; return (s, c, ph, tv, w, { settle([ph]); tv.box.travel(&g, all: true); w.box.travel(&g, all: true); settle([ph]); tv.box.travel(&g, all: true); w.box.travel(&g, all: true); tv.seat.changed(); w.seat.changed() }) }
+do { // the TV is opened while the Tama lives on the phone
+  let (_, c, ph, tv, w, go) = world(); tv.seat.appear(); check(tv.seat.stage == .empty, "nothing known yet"); ph.open(); ph.play(2); ph.tama.place("neon", .behind); go()
+  check(tv.seat.stage == .coming("Neon", "phone"), "\(tv.seat.stage)"); check(ph.tama.taken("neon") == nil, "not heard yet"); go(); check(ph.tama.taken("neon") == "Apple TV", "asked for")
+  ph.play(3); ph.tama.place("neon", .left); go(); check(tv.seat.stage == .playing("neon") && tv.starts == [3], "the last save: \(tv.seat.stage) \(tv.starts)")
+  // the Watch does not take it off the TV's screen by itself, but when told to
+  w.seat.appear(); check(w.seat.stage == .games && w.seat.note == "Neon is on your Apple TV now.", "\(w.seat.stage) \(w.seat.note ?? "-")"); tv.plays(4); tv.unsaved = 5; w.seat.open("neon"); go(); go(); go()
+  check(tv.on == nil && tv.seat.note == "Neon is on your Apple Watch now.", "\(tv.seat.note ?? "-")"); check(w.starts == [5], "\(w.starts)"); w.plays(6); w.seat.disappear(); go(); tv.seat.disappear(); tv.seat.appear(); go(); check(tv.starts == [3, 6], "and back \(tv.starts)")
+  ph.open(); go(); check(tv.on == nil, "gives it up"); ph.look(); check(number(ph.file!) == 6, "the phone goes on"); _ = c
+}
+do { // the phone does not answer (its power went): the TV goes on after a while; its late save counts if it was played longer
+  let (_, c, ph, tv, _, go) = world(); ph.open(); ph.play(2); go(); ph.box.online = false; ph.play(3, 500); tv.seat.appear(); check(tv.seat.stage == .coming("Neon", "phone"), "asks"); c.pass(11); check(tv.starts == [2], "goes on with what there is \(tv.starts)")
+  c.pass(60); tv.plays(10); go(); check(number(tv.saves["neon"]!) == 3 && tv.starts == [2, 3], "the longer one came: \(tv.starts)"); check(tv.on == "neon", "still played"); check(tv.tama.collectAside().map { number($0.save) } == [10], "the other is left for the backups")
+  tv.seat.leave(); go(); let b = ph.tama.claim("neon"); check(b == nil, "free"); go()
+}
+do { // the phone never answers again: not waited for twice
+  let (_, c, ph, tv, _, go) = world(); ph.open(); ph.play(2); go(); ph.box.online = false; tv.seat.appear(); c.pass(11); tv.plays(5); tv.seat.disappear(); tv.seat.appear(); check(tv.seat.stage == .playing("neon") && tv.starts == [2, 5], "\(tv.seat.stage) \(tv.starts)")
+}
+do { // no ROM yet: it is asked for once; no internet later: plays on from here
+  let (_, _, ph, tv, _, go) = world(); tv.roms = [:]; ph.open(); ph.play(2); ph.tama.place("neon", .left); tv.seat.appear(); go(); check(tv.seat.stage == .rom("Neon") && tv.wanted == "neon", "\(tv.seat.stage)"); tv.roms["neon"] = "r1"; tv.seat.romCame("neon"); check(tv.seat.stage == .playing("neon"), "then plays"); check(tv.wanted == nil, "done")
+  tv.box.online = false; tv.plays(3); tv.seat.leave(); check(tv.seat.stage == .games, "list"); tv.seat.open("neon"); check(tv.starts == [2, 3], "offline \(tv.starts)")
+  // the ROM was changed on the phone
+  tv.seat.leave(); tv.box.online = true; go(); ph.look(); var f = facts; f.rom = "r2"; ph.file = save(4); ph.tama.saved(ph.file!, f, played: 9); go(); tv.seat.open("neon"); check(tv.seat.stage == .rom("Neon"), "the new ROM first \(tv.seat.stage)")
+}
+do { // the care goes along, the last choice counts
+  let (_, _, ph, tv, w, go) = world(); ph.open(); ph.play(2); ph.tama.place("neon", .left); go(); tv.seat.appear(); tv.seat.choose(keep: 9, nanny: true); go(); let c = ph.tama.care("neon"); check(c?.keep == 9 && c?.nanny == true, "chosen on the TV")
+  tv.seat.leave(); go(); w.seat.open("neon"); check(w.known["neon"]?.keep == 9 && w.known["neon"]?.nanny == true, "on the Watch too")
 }
 
 // ---- the melody ----

@@ -43,6 +43,7 @@ final class CloudTama {
     var key: UInt32
     var keep: UInt32 // the care kept up by itself
     var nanny: Bool
+    var careAt = 0.0 // when that care was chosen; the last choice counts everywhere
     /// Which ROM it runs on.
     var rom: String
     var version: Version
@@ -55,8 +56,22 @@ final class CloudTama {
     var id: String
     var turn: Int
     var device: String // its name for people: "iPhone"
-    /// It is being played there now (false: it was left, and its last save is in iCloud).
-    var on: Bool
+    var on: Place
+  }
+
+  enum Place: Int, Codable {
+    /// Left: its last save is in iCloud.
+    case left
+    /// It lives on there while the app is not on screen.
+    case behind
+    case onScreen
+  }
+
+  /// A device that had the game until this one opened it.
+  struct Before: Equatable {
+    var device: String
+    var name: String
+    var turn: Int
   }
 
   /// What this device remembers of a game besides its save.
@@ -86,6 +101,8 @@ final class CloudTama {
 
   // ---- what is in iCloud ----
 
+  func look() { box.sync() }
+
   private static func decode<T: Decodable>(_ d: Data?) -> T? { d.flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
 
   /// Every device's record of a game (or of all), whole ones only.
@@ -104,9 +121,14 @@ final class CloudTama {
     }
   }
 
-  /// The device that has the game: its key, its name, and whether it is being played there.
-  func holder(_ id: String) -> (device: String, name: String, on: Bool)? {
+  /// The device that has the game: its key, its name, and where it is there.
+  func holder(_ id: String) -> (device: String, name: String, on: Place)? {
     claims(id).max { ($0.claim.turn, $0.device) < ($1.claim.turn, $1.device) }.map { ($0.device, $0.claim.device, $0.claim.on) }
+  }
+
+  /// The care chosen last, on whichever device.
+  func care(_ id: String) -> (keep: UInt32, nanny: Bool, at: Double)? {
+    records(id).map(\.record).max { $0.careAt < $1.careAt }.map { ($0.keep, $0.nanny, $0.careAt) }
   }
 
   /// The games in iCloud, each with the facts of the save that counts.
@@ -125,22 +147,64 @@ final class CloudTama {
     }
   }
 
+  // ---- saves put aside where there is no list of backups (Watch, TV) ----
+
+  struct Aside: Codable, Equatable {
+    var id: String
+    var name: String
+    var from: String
+    var at: Double
+    var save: Data
+  }
+
+  /// Left in iCloud for the iPhone, which has the backups: the last four at most.
+  func leaveAside(_ id: String, _ save: Data, _ name: String) {
+    let mine = box.keys().filter { $0.hasPrefix("aside/\(me)/") }.compactMap { k in (CloudTama.decode(box.get(k)) as Aside?).map { (k, $0.at) } }.sorted { $0.1 < $1.1 }
+    for (k, _) in mine.dropLast(3) { box.set(nil, k) }
+    let a = Aside(id: id, name: name, from: self.name, at: Double(TvSave.time(save)), save: Packed.make(save))
+    box.set(try? JSONEncoder().encode(a), "aside/\(me)/" + String(CloudTama.print(save), radix: 16))
+  }
+
+  /// Takes what was left for the backups.
+  func collectAside() -> [(aside: Aside, save: Data)] {
+    box.keys().filter { $0.hasPrefix("aside/") }.compactMap { k in
+      defer { box.set(nil, k) }
+      guard let a: Aside = CloudTama.decode(box.get(k)), let d = Packed.open(a.save), TvSave.whole(d) else { return nil }
+      return (a, d)
+    }
+  }
+
   // ---- this device ----
 
   func mine(_ id: String) -> Mine { CloudTama.decode(memory.get("mine/" + id)) ?? Mine() }
   private func setMine(_ id: String, _ m: Mine) { memory.set(try? JSONEncoder().encode(m), "mine/" + id) }
 
-  /// Says that the game is played here from now on.
-  func claim(_ id: String) {
-    let turn = (claims(id).map(\.claim.turn).max() ?? 0) + 1
-    box.set(try? JSONEncoder().encode(Claim(id: id, turn: turn, device: name, on: true)), "has/\(me)/\(id)")
+  /// Says that the game is played here from now on. Returns the device it is still on: that one
+  /// hears of it, writes its last save and leaves.
+  func claim(_ id: String, _ on: Place = .onScreen) -> Before? {
+    let all = claims(id)
+    let last = all.max { ($0.claim.turn, $0.device) < ($1.claim.turn, $1.device) }
+    let turn = last?.device == me ? last!.claim.turn : (last?.claim.turn ?? 0) + 1
+    box.set(try? JSONEncoder().encode(Claim(id: id, turn: turn, device: name, on: on)), "has/\(me)/\(id)")
     box.sync()
+    guard let l = last, l.device != me, l.claim.on != .left else { return nil }
+    let b = Before(device: l.device, name: l.claim.device, turn: l.claim.turn)
+    // one that did not answer before (its power went) is not waited for again
+    return memory.get("silent/" + id) == Data("\(b.device) \(b.turn)".utf8) ? nil : b
   }
 
-  /// Left here: whoever opens it next need not wait.
-  func release(_ id: String) {
-    guard var c = claims(id).first(where: { $0.device == me })?.claim, c.on else { return }
-    c.on = false
+  /// Whether that device still has not left.
+  func waits(_ id: String, for b: Before) -> Bool {
+    claims(id).contains { $0.device == b.device && $0.claim.turn == b.turn && $0.claim.on != .left }
+  }
+
+  func gaveUp(_ id: String, on b: Before) { memory.set(Data("\(b.device) \(b.turn)".utf8), "silent/" + id) }
+
+  /// The game went off the screen here, came back on it, or was left: whoever opens it next need
+  /// not wait then.
+  func place(_ id: String, _ on: Place) {
+    guard var c = claims(id).first(where: { $0.device == me })?.claim, c.on != on else { return }
+    c.on = on
     box.set(try? JSONEncoder().encode(c), "has/\(me)/\(id)")
     box.sync()
   }
@@ -194,7 +258,12 @@ final class CloudTama {
   /// The save to go on from here, given the one that is here (nil: none): another device's when
   /// that one goes on from it, or was played longer after the two went apart. nil: the one here
   /// stays. What loses is put aside, never dropped.
-  func newer(_ id: String, here: Data?) -> Record? {
+  func newer(_ id: String, here: Data?) -> Record? { settle(id, here: here, look: false) }
+
+  /// Whether [newer] would bring another save, without doing anything yet.
+  func brings(_ id: String, here: Data?) -> Bool { settle(id, here: here, look: true) != nil }
+
+  private func settle(_ id: String, here: Data?, look: Bool) -> Record? {
     let whole = here.flatMap { TvSave.whole($0) ? $0 : nil }
     // this device's own word counts only when its save was cleared (tvOS does that)
     var all = records(id).filter { $0.device != me || whole == nil }.map(\.record)
@@ -210,6 +279,7 @@ final class CloudTama {
       all.append(r)
     }
     guard let win = CloudTama.best(all) else { return nil }
+    if look { return own.map { $0 == win || $0.version.holds(win.version) } ?? false ? nil : win }
     // what went apart from the winner
     var after = win.version
     for r in all where !win.version.holds(r.version) {
