@@ -756,6 +756,39 @@ impl Tama {
         }
     }
 
+    /// Where the game counts down to a death by a cold, in the pet's record; the countdown to a
+    /// death by hunger follows it (seconds, 0 = none). The game starts 36 hours of it and runs it
+    /// on while the sitter is there, and its own medicine and meals are what stop it.
+    fn place_des_comptes(&self) -> Option<usize> {
+        let f = &self.m.bus.flash.data;
+        let id = |a: usize| if a + 4 <= f.len() { u32::from_le_bytes([f[a], f[a + 1], f[a + 2], f[a + 3]]) } else { u32::MAX };
+        if id(0xD85000) < 0x100 {
+            Some(0x8C) // Neon Planets
+        } else if (5..=7).contains(&id(0xD29000)) {
+            Some(0x84) // Tropical, Glacier
+        } else if (1..=4).contains(&id(0xD49000)) {
+            Some(0x7C) // Land, Water, Sky, Jade Forest
+        } else {
+            None
+        }
+    }
+
+    /// Stops the countdown to a death by a cold, by hunger, or both.
+    fn arreter_les_comptes(&mut self, froid: bool, faim: bool) {
+        let Some(c) = self.place_des_comptes() else { return };
+        let Some((o, t)) = self.trouver_bloc() else { return };
+        let r = &mut self.m.bus.sram.data[o + t..];
+        if r[4] == 0 && r[5] == 0 {
+            return; // no pet (yet)
+        }
+        if froid {
+            r[c..c + 4].fill(0);
+        }
+        if faim {
+            r[c + 4..c + 8].fill(0);
+        }
+    }
+
     /// Finds the settings block's working copy in RAM (once): the place where nearly all of its
     /// 4 KB match the flash copy (the clock differs).
     fn trouver_bloc(&mut self) -> Option<(usize, usize)> {
@@ -814,14 +847,18 @@ impl Tama {
     /// Care kept up by itself (fed, played with, cured, cleaned, cheered up), checked every 10 s
     /// of console time. Sleep and wake are orders, not states to keep: they are not repeated.
     fn soigner(&mut self) {
-        if self.soins_auto == 0 {
-            return;
-        }
         let now = self.m.cpu.cycles;
         if now < self.soins_a {
             return;
         }
         self.soins_a = now + 10 * CYCLES_PAR_SECONDE as u64;
+        // a pet in the sitter's care must not die of what it came with
+        if self.gardee() {
+            self.arreter_les_comptes(true, true);
+        }
+        if self.soins_auto == 0 {
+            return;
+        }
         let f = self.soins_auto & !(SOIN_DODO | SOIN_REVEIL);
         self.soins(f);
     }
@@ -935,6 +972,9 @@ impl Tama {
         if quoi & SOIN_REMEDE != 0 {
             ram[p + 0x10] = 0;
         }
+        // the meal and the medicine also stop what hunger and a cold had started
+        self.arreter_les_comptes(quoi & SOIN_REMEDE != 0, quoi & SOIN_REPAS != 0);
+        let ram = &mut self.m.bus.sram.data;
         if quoi & SOIN_MENAGE != 0 {
             // the record (read when the field is built) and the field on screen (its own count:
             // the poops go at once)
@@ -1544,6 +1584,7 @@ pub unsafe extern "C" fn tama_advance(t: *mut Tama, seconds: u32) {
     let jusqu_au_depart = {
         let t = &mut *t;
         if t.gardee() {
+            t.arreter_les_comptes(true, true);
             t.heure_du_jour().map(|h| (FIN_DE_GARDE + 86400 - h) % 86400)
         } else {
             None
@@ -1811,13 +1852,15 @@ pub unsafe extern "C" fn tama_block_write(t: *mut Tama, offset: u32, data: *cons
     t.ecrire_bloc(offset as usize, &d) as i32
 }
 
-/// Where the pet's record and the planet level sit in the settings block: out[0] pet, out[1] level.
+/// Where the pet's record and the planet level sit in the settings block: out[0] pet, out[1] level,
+/// out[2] the countdown to a death by a cold, the one by hunger behind it (0: none known).
 #[no_mangle]
 pub unsafe extern "C" fn tama_pet_places(t: *mut Tama, out: *mut u32) {
     let t = &*t;
     let p = t.place_du_tama();
     *out = p as u32;
     *out.add(1) = if p == 0x114 { 0x88 } else { 0x7C };
+    *out.add(2) = t.place_des_comptes().map_or(0, |c| (p + c) as u32);
 }
 
 /// The console's seconds counter (its clock is the settings' origin plus this).

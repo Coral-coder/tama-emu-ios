@@ -313,12 +313,13 @@ class ParadiseHandle {
 
   void memUnfreezeAll() => core._memUnfreezeAll(_t);
 
-  /// Offsets of the pet's record and of the planet level in the settings block.
-  (int, int) petPlaces() {
-    final o = calloc<Uint32>(2);
+  /// Offsets in the settings block of the pet's record, of the planet level and of the countdown
+  /// to a death by a cold, with the one by hunger behind it (0: none known).
+  (int, int, int) petPlaces() {
+    final o = calloc<Uint32>(3);
     try {
       core._petPlaces(_t, o);
-      return (o[0], o[1]);
+      return (o[0], o[1], o[2]);
     } finally {
       calloc.free(o);
     }

@@ -289,7 +289,8 @@ int? paraClock(ParaSave save, [int? now]) {
 // ---------------------------------------------------------------- change a Paradise save (1.6.8)
 // The pet in the settings block: +4/+6 character, +0x10 sickness, +0x18 bits 2..4 stage, +0x1C hunger 0..6,
 // +0x1D happiness 0..20. Planet level: low nibble = level, high nibble = level already celebrated.
-const Map<String, (int tama, int level)> _pet = {'gen1': (0x104, 0x7C), 'jade': (0x108, 0x7C), 'gen3': (0x114, 0x88), 'neon': (0x114, 0x88)};
+// count: in the pet's record, the game's countdown to a death by a cold, the one by hunger behind it.
+const Map<String, (int tama, int level, int count)> _pet = {'gen1': (0x104, 0x7C, 0x7C), 'jade': (0x108, 0x7C, 0x7C), 'gen3': (0x114, 0x88, 0x84), 'neon': (0x114, 0x88, 0x8C)};
 
 Uint8List? paraSettings(ParaSave save, [int? edition]) => setOf(save.pages, (edition ?? 0) != 0 ? edition! : save.edition)?.p;
 
@@ -357,6 +358,8 @@ ParaSave paraPetSet(ParaSave save, int edition, {int? level, int? id, int? stage
     p[t + 0x1C] = 6;
     p[t + 0x1D] = 20;
     if (p[t + 0x10] != 1) p[t + 0x10] = 0; // 1 is the game's sitter, not an illness
+    // fed and well also means no countdown to a death by hunger or a cold
+    p.fillRange(t + o.$3, t + o.$3 + 8, 0);
   }
   final c = crc16arc(p, 4, _page);
   p[0] = c & 255;

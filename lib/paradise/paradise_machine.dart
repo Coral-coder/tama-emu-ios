@@ -323,7 +323,7 @@ class ParadiseMachine extends ChangeNotifier {
   Uint8List? block() => _h?.block();
   bool blockWrite(int offset, List<int> bytes) => _h?.blockWrite(offset, bytes) ?? false;
   int get consoleSeconds => _h?.seconds ?? 0;
-  (int, int) petPlaces() => _h?.petPlaces() ?? (0x104, 0x7C);
+  (int, int, int) petPlaces() => _h?.petPlaces() ?? (0x104, 0x7C, 0);
   /// The nanny: looks at the pet every 20 seconds and does what it needs when a need shows (it
   /// is hungry, unhappy, sick, or there is poop), then says what she did through [onNanny]. The
   /// daycare switches keep the meters full all the time and say nothing; the nanny lets the pet
