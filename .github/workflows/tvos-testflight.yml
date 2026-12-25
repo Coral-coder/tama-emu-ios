@@ -41,7 +41,6 @@ permissions:
 jobs:
   check:
     if: github.event_name == 'pull_request'
-    continue-on-error: true # while this is being set up
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -116,7 +115,6 @@ jobs:
 
   phone:
     if: github.event_name == 'pull_request'
-    continue-on-error: true # while this is being set up
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
