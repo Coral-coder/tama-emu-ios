@@ -8,7 +8,7 @@ import '../paradise/paradise_machine.dart';
 import '../paradise/unlock.dart';
 import '../services/app_state.dart';
 import '../services/rom_library.dart';
-import '../services/tv.dart';
+import '../services/cloud.dart';
 import 'pictures_screen.dart';
 
 /// A game's menu (long press on its card): play, stop, edit the save, reset the save.
@@ -89,7 +89,7 @@ Future<void> resetSave(BuildContext context, RomEntry e) async {
   );
   if (ok != true) return;
   final app = AppState.instance;
-  final away = await TvLink.instance.bringHome(e.id);
+  final away = await CloudLink.instance.bringHome(e.id);
   if (away != null) {
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(away)));
     return;
@@ -101,6 +101,7 @@ Future<void> resetSave(BuildContext context, RomEntry e) async {
   final partner = app.library.paradiseSave(e).path.replaceFirst('.save', '-partner.save');
   final pf = File(partner);
   if (await pf.exists()) await pf.delete();
+  await CloudLink.instance.reset(e.id);
   app.shotsChanged();
   if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The save was reset.')));
 }

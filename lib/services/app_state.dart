@@ -10,6 +10,7 @@ import '../emu/rom_info.dart';
 import '../paradise/paradise_core.dart';
 import '../paradise/paradise_machine.dart';
 import '../ui/screen_filters.dart';
+import 'cloud.dart';
 import 'native.dart';
 import '../paradise/unit_link.dart';
 import '../ui/shell_theme.dart';
@@ -17,7 +18,6 @@ import 'rom_library.dart';
 import 'watch.dart';
 import 'serial/serial_hub.dart';
 import 'tunnel.dart';
-import 'tv.dart';
 
 /// Where the link goes.
 enum LinkMode {
@@ -61,6 +61,8 @@ class AppState extends ChangeNotifier {
   /// A second game running beside the first, linked to it (two units held together).
   ParadiseMachine? partner;
   RomEntry? partnerRom;
+  /// The partner's game, when it is played on that game's own save.
+  String? get partnerId => partnerRom?.id == focused ? null : partnerRom?.id;
   ParadiseLink? get link => paradise?.link;
 
   LinkMode linkMode = LinkMode.off;
@@ -153,24 +155,31 @@ class AppState extends ChangeNotifier {
     await library.init();
     unawaited(library.unpackAll());
     WatchLink.instance.start();
-    // a game that is on the Apple TV stays there until it is opened here by hand
-    TvLink.instance.load();
+    // who has which game: the ones on another device go on there, but for the one played last here
+    await CloudLink.instance.load();
     for (final id in prefs.getStringList('runningGames') ?? const <String>[]) {
-      final e = library.entries.where((x) => x.id == id && x.kind == RomKind.paradise && !TvLink.instance.lent(id));
+      final e = library.entries.where((x) => x.id == id && x.kind == RomKind.paradise && !CloudLink.instance.lent(id));
       if (e.isNotEmpty) await playParadise(e.first, focus: false);
     }
     final last = prefs.getString('lastToy');
     if (last != null) {
-      final e = library.entries.where((x) => x.id == last && !TvLink.instance.lent(last));
+      final e = library.entries.where((x) => x.id == last);
       if (e.isNotEmpty) {
         if (e.first.kind == RomKind.e0c6s4x) {
           await play(e.first);
         } else if (e.first.kind == RomKind.paradise && paradiseKey(e.first) != null) {
-          await playParadise(e.first);
+          // (from another device it takes a moment: the app is up meanwhile)
+          if (!CloudLink.instance.lent(last)) {
+            await playParadise(e.first);
+          } else if (CloudLink.instance.onScreen) {
+            unawaited(playParadise(e.first));
+          } else {
+            CloudLink.instance.wants(last);
+          }
         }
       }
     }
-    await TvLink.instance.start();
+    unawaited(CloudLink.instance.start());
   }
 
   Future<void> setPref(String k, Object v) async {
@@ -193,13 +202,31 @@ class AppState extends ChangeNotifier {
 
   /// Care kept up by itself for a game (bits: 1 feed, 2 play, 4 cure).
   int autoCare(RomEntry e) => prefs.getInt('care_${e.id}') ?? 0;
-  Future<void> setAutoCare(String id, int v) => prefs.setInt('care_$id', v);
+  Future<void> setAutoCare(String id, int v) => _careChosen(id, () => prefs.setInt('care_$id', v));
 
   /// The nanny of a game (see ParadiseMachine.nanny).
   bool nanny(String id) => prefs.getBool('nanny_$id') ?? false;
   Future<void> setNanny(String id, bool on) async {
-    await prefs.setBool('nanny_$id', on);
+    await _careChosen(id, () => prefs.setBool('nanny_$id', on));
     games[id]?.nanny = on;
+    notifyListeners();
+  }
+
+  /// The care is the same on every device: the one chosen last.
+  Future<void> _careChosen(String id, Future<bool> Function() set) async {
+    await set();
+    await prefs.setDouble('careAt_$id', DateTime.now().millisecondsSinceEpoch / 1000);
+    CloudLink.instance.told(id);
+  }
+
+  /// The care as it was chosen on another device.
+  Future<void> setCare(String id, {required int keep, required bool nanny, required double at}) async {
+    await prefs.setInt('care_$id', keep);
+    await prefs.setBool('nanny_$id', nanny);
+    await prefs.setDouble('careAt_$id', at);
+    games[id]
+      ?..autoCareBits = keep
+      ..nanny = nanny;
     notifyListeners();
   }
 
@@ -210,8 +237,8 @@ class AppState extends ChangeNotifier {
   Future<String?> playParadise(RomEntry e, {int? key, bool focus = true}) async {
     final core = ParadiseCore.instance;
     if (core == null) return 'The Paradise core is not in this build (${ParadiseCore.loadError}).';
-    // on the Apple TV: it comes back from there first
-    final away = await TvLink.instance.bringHome(e.id);
+    // on another device: it comes here first
+    final away = await CloudLink.instance.bringHome(e.id);
     if (away != null) return away;
     if (focus) await stopToy();
     await ensureGameTheme(e);
@@ -230,6 +257,7 @@ class AppState extends ChangeNotifier {
       ..keepScreenOn = keepScreenOn
       ..autoCareBits = autoCare(e)
       ..nanny = nanny(e.id)
+      ..onSaved = ((played) => CloudLink.instance.saved(e.id, played))
       ..onNanny = (did) {
         unawaited(NativeBridge.notify(e.name.replaceFirst('Tamagotchi Paradise · ', ''), 'The nanny $did.', game: e.id));
       }
@@ -265,7 +293,6 @@ class AppState extends ChangeNotifier {
     }
     if (backgroundRun) await NativeBridge.keepAlive(true, title: 'Tama', text: '${games.length == 1 ? e.name : '${games.length} Tamagotchis'} living');
     notifyListeners();
-    TvLink.instance.announce();
     return null;
   }
 
@@ -384,18 +411,19 @@ class AppState extends ChangeNotifier {
     if (m == null) return;
     await saveShot(id, m);
     m.dispose();
+    await CloudLink.instance.left(id);
     if (focused == id) focused = null;
     await _rememberRunning();
     await maySleep();
     notifyListeners();
   }
 
-  /// A game is on the Apple TV: the app stays up in the background to take it back.
-  Future<void> keepAwake() => NativeBridge.keepAlive(true, title: 'Tama', text: 'Your Tamagotchi is on the Apple TV');
+  /// A game is on another device: the app stays up in the background to go on with it.
+  Future<void> keepAwake() => NativeBridge.keepAlive(true, title: 'Tama', text: 'Your Tamagotchi is on another device');
 
-  /// Nothing lives here and nothing is on the Apple TV: the background is given up.
+  /// Nothing lives here and nothing is on another device: the background is given up.
   Future<void> maySleep() async {
-    if (games.isEmpty && machine == null && !TvLink.instance.any) await NativeBridge.keepAlive(false);
+    if (games.isEmpty && machine == null && !CloudLink.instance.any) await NativeBridge.keepAlive(false);
   }
 
   /// Starts [e] as a second console and links it to the game being played. Same ROM: the
@@ -405,7 +433,7 @@ class AppState extends ChangeNotifier {
     final a = paradise;
     if (core == null || a == null) return 'Start a game first.';
     await unlink();
-    final away = await TvLink.instance.bringHome(e.id);
+    final away = await CloudLink.instance.bringHome(e.id);
     if (away != null) return away;
     // the partner is a console of its own on that game's save: not twice at the same time
     if (e.id != focused && games.containsKey(e.id)) await stopGame(e.id);
@@ -420,6 +448,7 @@ class AppState extends ChangeNotifier {
       b.dispose();
       return b.error ?? 'The game did not start.';
     }
+    if (!same) b.onSaved = (played) => CloudLink.instance.saved(e.id, played);
     partner = b;
     partnerRom = e;
     TwinLink(a, b);
@@ -436,7 +465,7 @@ class AppState extends ChangeNotifier {
       await linkUnit();
       return;
     }
-    final others = library.entries.where((r) => r.kind == RomKind.paradise && r.id != rom.id && !r.name.contains('My Lab') && !TvLink.instance.lent(r.id)).toList();
+    final others = library.entries.where((r) => r.kind == RomKind.paradise && r.id != rom.id && !r.name.contains('My Lab') && !CloudLink.instance.lent(r.id)).toList();
     if (others.isEmpty) return;
     final last = prefs.getString('lastParadise');
     final pick = others.where((r) => games.containsKey(r.id)).firstOrNull ?? others.where((r) => r.id == last).firstOrNull;
@@ -456,10 +485,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> unlink() async {
     await paradise?.link?.close();
-    final b = partner;
+    final b = partner, id = partnerId;
     partner = null;
     partnerRom = null;
     b?.dispose();
+    if (id != null) await CloudLink.instance.left(id);
     notifyListeners();
   }
 
@@ -494,12 +524,13 @@ class AppState extends ChangeNotifier {
     m.dispose();
     machine = null;
     machineRom = null;
-    if (!TvLink.instance.any) await NativeBridge.keepAlive(false);
+    if (!CloudLink.instance.any) await NativeBridge.keepAlive(false);
     notifyListeners();
   }
 
   /// App lifecycle: going to the background / coming back.
   DateTime? _bgAt;
+  bool get inBackground => _bgAt != null;
   Future<void> onBackground() async {
     _bgAt = DateTime.now();
     for (final g in games.entries) {
@@ -510,9 +541,8 @@ class AppState extends ChangeNotifier {
       if (!backgroundRun) g.value.pause();
     }
     partner?.background = true;
-    // the watch gets the latest saves, so it continues where the phone was
     unawaited(WatchLink.instance.syncAll());
-    TvLink.instance.announce();
+    CloudLink.instance.onBackground();
     final m = machine;
     if (m == null) return;
     await m.save();
@@ -527,6 +557,7 @@ class AppState extends ChangeNotifier {
       if (!g.value.running) g.value.resumeAfter(away);
     }
     partner?.background = false;
+    CloudLink.instance.onForeground();
     final m = machine;
     if (m == null) return;
     if (!m.running && !m.pausedByUser) m.start(); // catches up the time away when keepLiving

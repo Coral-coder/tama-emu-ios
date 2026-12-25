@@ -379,6 +379,10 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/signing.p12"
 
+      # The one Tama of iPhone, Watch and Apple TV is in iCloud's key-value store.
+      - name: Switch on iCloud for the app and the Watch app
+        run: python3 "$ASC" ensure-icloud --bundle-ids "$BUNDLE_ID,$BUNDLE_ID.watchkitapp"
+
       # ENABLE_DEBUG_DYLIB / ENABLE_PREVIEWS off: a device build that links the debug dylib
       # crashes at launch.
       - name: Archive

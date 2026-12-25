@@ -19,6 +19,13 @@
 		7E57A0010000000000000002 /* TvBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0010000000000000001 /* TvBridge.swift */; };
 		7E57A0020000000000000002 /* TvWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0020000000000000001 /* TvWire.swift */; };
 		7E57A0030000000000000002 /* TvChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0030000000000000001 /* TvChannel.swift */; };
+		7E57A0050000000000000002 /* CloudTama.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0050000000000000001 /* CloudTama.swift */; };
+		7E57A0060000000000000002 /* TamaSeat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0060000000000000001 /* TamaSeat.swift */; };
+		7E57A0070000000000000002 /* RelayBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0070000000000000001 /* RelayBox.swift */; };
+		7E57A0080000000000000002 /* SkyBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0080000000000000001 /* SkyBox.swift */; };
+		7E57A0090000000000000002 /* Melody.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0090000000000000001 /* Melody.swift */; };
+		7E57A00A0000000000000002 /* CloudBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A00A0000000000000001 /* CloudBridge.swift */; };
+		7E57A00B0000000000000002 /* NearLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A00B0000000000000001 /* NearLink.swift */; };
 		927641EFEBE186ED15D54654 /* WatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49CC3FE29679CD83A247E292 /* WatchBridge.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
@@ -62,6 +69,13 @@
 		7E57A0010000000000000001 /* TvBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TvBridge.swift; sourceTree = "<group>"; };
 		7E57A0020000000000000001 /* TvWire.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TvWire.swift; path = ../Shared/TvWire.swift; sourceTree = "<group>"; };
 		7E57A0030000000000000001 /* TvChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TvChannel.swift; path = ../Shared/TvChannel.swift; sourceTree = "<group>"; };
+		7E57A0050000000000000001 /* CloudTama.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CloudTama.swift; path = ../Shared/CloudTama.swift; sourceTree = "<group>"; };
+		7E57A0060000000000000001 /* TamaSeat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TamaSeat.swift; path = ../Shared/TamaSeat.swift; sourceTree = "<group>"; };
+		7E57A0070000000000000001 /* RelayBox.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RelayBox.swift; path = ../Shared/RelayBox.swift; sourceTree = "<group>"; };
+		7E57A0080000000000000001 /* SkyBox.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SkyBox.swift; path = ../Shared/SkyBox.swift; sourceTree = "<group>"; };
+		7E57A0090000000000000001 /* Melody.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Melody.swift; path = ../Shared/Melody.swift; sourceTree = "<group>"; };
+		7E57A00A0000000000000001 /* CloudBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CloudBridge.swift; path = CloudBridge.swift; sourceTree = "<group>"; };
+		7E57A00B0000000000000001 /* NearLink.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NearLink.swift; path = ../Shared/NearLink.swift; sourceTree = "<group>"; };
 		49CC3FE29679CD83A247E292 /* WatchBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchBridge.swift; sourceTree = "<group>"; };
 		629B64DD6FA31DEAC6795216 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -186,6 +200,13 @@
 				7E57A0010000000000000001 /* TvBridge.swift */,
 				7E57A0020000000000000001 /* TvWire.swift */,
 				7E57A0030000000000000001 /* TvChannel.swift */,
+				7E57A0050000000000000001 /* CloudTama.swift */,
+				7E57A0060000000000000001 /* TamaSeat.swift */,
+				7E57A0070000000000000001 /* RelayBox.swift */,
+				7E57A0080000000000000001 /* SkyBox.swift */,
+				7E57A0090000000000000001 /* Melody.swift */,
+				7E57A00A0000000000000001 /* CloudBridge.swift */,
+				7E57A00B0000000000000001 /* NearLink.swift */,
 				C40B6153D9981A5C29E26A0D /* IOKitShim.c */,
 				CF642DBB6482AF8B225F66FB /* IOKitShim.h */,
 			);
@@ -418,6 +439,13 @@
 				7E57A0010000000000000002 /* TvBridge.swift in Sources */,
 				7E57A0020000000000000002 /* TvWire.swift in Sources */,
 				7E57A0030000000000000002 /* TvChannel.swift in Sources */,
+				7E57A0050000000000000002 /* CloudTama.swift in Sources */,
+				7E57A0060000000000000002 /* TamaSeat.swift in Sources */,
+				7E57A0070000000000000002 /* RelayBox.swift in Sources */,
+				7E57A0080000000000000002 /* SkyBox.swift in Sources */,
+				7E57A0090000000000000002 /* Melody.swift in Sources */,
+				7E57A00A0000000000000002 /* CloudBridge.swift in Sources */,
+				7E57A00B0000000000000002 /* NearLink.swift in Sources */,
 				BCF0F25CC5DD4E85B9255F3B /* IOKitShim.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -511,9 +539,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 81;
 				DEAD_CODE_STRIPPING = NO;
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Cloud.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -543,7 +572,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 81;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lightwave.tama.RunnerTests;
@@ -561,7 +590,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 81;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lightwave.tama.RunnerTests;
@@ -577,7 +606,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 81;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lightwave.tama.RunnerTests;
@@ -706,9 +735,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 81;
 				DEAD_CODE_STRIPPING = NO;
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Cloud.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -739,9 +769,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 81;
 				DEAD_CODE_STRIPPING = NO;
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Cloud.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

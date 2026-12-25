@@ -26,9 +26,9 @@ Everything is native (Flutter + Rust), no web views.
   ported.
 - **Link** – emulator ↔ UART ↔ internet tunnel (plink frames, AES-GCM tunnel with a code).
 
-- **Apple TV** (`tvos/`) – the Paradise alone, full screen, played with the remote. Scan the code on
-  the TV once with the iPhone; from then on the Tama goes over to the TV and comes back by itself.
-  It is in one place at a time, and the iPhone keeps its last save until the TV's newer one arrived.
+- **Apple TV** (`tvos/`) – the Paradise alone, full screen, played with the remote.
+- **One Tama** on iPhone, Apple Watch and Apple TV, through iCloud's key-value store: it goes on
+  where it is opened. `ios/Shared/CloudTama.swift` has the rules.
 
 iPhones give apps no access to USB serial adapters (Android does); on an iPhone use a BLE or Wi-Fi
 serial bridge (connections page under Device).
@@ -43,7 +43,7 @@ serial bridge (connections page under Device).
 | `lib/emu/` | first-generation toy emulator (TamaLIB port), plink |
 | `lib/services/`, `lib/ui/` | library, UART transports, tunnel; screens |
 | `tvos/` | the Apple TV app around the same core (`project.yml`, XcodeGen) and its checks |
-| `ios/Shared/` | what the iPhone and the Apple TV say to each other |
+| `ios/Shared/` | what the iPhone, the Watch and the Apple TV have in common (and `ios/check/`, its checks) |
 | `third_party/capybara` | submodule: Capybara (Paradise emulator) |
 | `third_party/paramix-studio` | submodule: Paramix Studio (reference and its device programs, `tool/sync_paramix.sh`) |
 | `third_party/tamalib` | submodule: upstream TamaLIB |

@@ -5,23 +5,23 @@ import 'package:flutter/services.dart';
 
 import '../emu/rom_info.dart';
 import 'app_state.dart';
+import 'cloud.dart';
 import 'rom_library.dart';
-import 'tv.dart';
 
-/// The Apple Watch link: a game (dump, key, save) goes to the watch, and the watch's saves come
-/// back, so the pet lives on whichever one plays it.
+/// The Apple Watch link: the ROMs go to the watch. The Tama itself is one and the same everywhere
+/// ([CloudLink]).
 class WatchLink {
   WatchLink._();
   static final WatchLink instance = WatchLink._();
   static const _ch = MethodChannel('tama/watch');
 
   bool get available => Platform.isIOS;
-  final Set<String> _sentDumps = {};
 
   void start() {
     if (!available) return;
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'save') await _received(Map<String, dynamic>.from(call.arguments as Map));
+      if (call.method == 'want') await _wanted(call.arguments as String);
       return null;
     });
     _pending();
@@ -38,7 +38,7 @@ class WatchLink {
     }
   }
 
-  /// A save from the watch: it replaces the phone's (the game restarts on it when it is open here).
+  /// A save as a file, from a first version of the watch app: it replaces the phone's (the game restarts on it when it is open here).
   Future<void> _received(Map<String, dynamic> m) async {
     final app = AppState.instance;
     final id = m['id'] as String?;
@@ -49,8 +49,8 @@ class WatchLink {
     final f = File(path);
     if (!await f.exists()) return;
     // the Tama is being played on the Apple TV, whose saves go on here: the watch's is kept beside
-    if (TvLink.instance.lent(id)) {
-      await TvLink.instance.keepSave(id, await f.readAsBytes(), 'From the Apple Watch');
+    if (CloudLink.instance.lent(id)) {
+      await CloudLink.instance.keepSave(id, await f.readAsBytes(), 'From the Apple Watch');
       await f.delete();
       return;
     }
@@ -68,7 +68,11 @@ class WatchLink {
     await dest.parent.create(recursive: true);
     await f.copy(dest.path);
     await f.delete();
-    if (running) await app.playParadise(e.first, focus: focused);
+    if (running) {
+      await app.playParadise(e.first, focus: focused);
+    } else {
+      CloudLink.instance.told(id);
+    }
   }
 
   /// The pet is calling: the watch pops up a notification with sound and a tap on the wrist.
@@ -81,8 +85,8 @@ class WatchLink {
     }
   }
 
-  /// Sends every game you play (its latest save, and the ROM the first time) to the watch, so
-  /// opening Tama there simply continues. Called when the app goes to the background.
+  /// The ROMs of the games you play go to the watch, each once, so opening Tama there simply goes
+  /// on. Called when the app goes to the background.
   Future<String?> syncAll() async {
     if (!available) return 'Only on iPhone.';
     final app = AppState.instance;
@@ -95,20 +99,14 @@ class WatchLink {
       for (final e in app.library.entries.where((x) => x.kind == RomKind.paradise)) {
         final save = app.library.paradiseSave(e);
         if (!await save.exists() || await save.length() == 0) continue; // only games started here
-        app.games[e.id]?.save();
-        final dump = await app.library.romFile(e);
-        await _ch.invokeMethod('send', {
-          'id': e.id,
-          'name': e.name,
-          'key': app.paradiseKey(e) ?? 0x5AAF34FB,
-          'care': app.autoCare(e),
-          'dump': dump.path,
-          'sendDump': !sent.contains(e.id),
-          'save': save.path,
-          'last': app.prefs.getString('lastToy') == e.id,
-        });
-        sent.add(e.id);
         n++;
+        final rev = await CloudLink.instance.romOf(e);
+        if (!sent.contains('${e.id} $rev')) {
+          await _send(e, rev);
+          sent
+            ..removeWhere((x) => x.split(' ').first == e.id)
+            ..add('${e.id} $rev');
+        }
       }
       await app.prefs.setStringList('watchSent', sent.toList());
       return n == 0 ? 'Play a game here first: the watch continues games started on the phone.' : null;
@@ -119,35 +117,17 @@ class WatchLink {
     }
   }
 
-  /// Sends a game to the watch; the phone stops playing it (the watch has it now).
-  Future<String?> send(RomEntry e) async {
-    final app = AppState.instance;
+  /// The watch opened a game whose ROM it does not have (any more).
+  Future<void> _wanted(String id) async {
+    final e = AppState.instance.library.entries.where((x) => x.id == id && x.kind == RomKind.paradise).firstOrNull;
+    if (e == null) return;
     try {
-      final st = Map<String, dynamic>.from(await _ch.invokeMethod('status') as Map);
-      if (st['supported'] != true || st['paired'] != true) return 'No Apple Watch is paired with this iPhone.';
-      if (st['installed'] != true) return 'Install Tama on your Apple Watch first (Watch app on the iPhone → Available apps).';
-      if (app.paradiseRom?.id == e.id) await app.stopParadise();
-      // a new game is set up on the phone; the watch only carries on a game already started
-      final save = app.library.paradiseSave(e);
-      if (!await save.exists() || await save.length() == 0) {
-        return 'Start this game on the iPhone first (hatch and name your Tamagotchi), then send it to the watch.';
-      }
-      final dump = await app.library.romFile(e);
-      await _ch.invokeMethod('send', {
-        'id': e.id,
-        'name': e.name,
-        'key': app.paradiseKey(e) ?? 0x5AAF34FB,
-        'care': app.autoCare(e),
-        'dump': dump.path,
-        'sendDump': !_sentDumps.contains(e.id),
-        'save': app.library.paradiseSave(e).path,
-      });
-      _sentDumps.add(e.id);
-      return null;
-    } on PlatformException catch (err) {
-      return err.message ?? '$err';
+      await _send(e, await CloudLink.instance.romOf(e));
     } catch (err) {
-      return '$err';
+      debugPrint('watch rom: $err');
     }
   }
+
+  Future<void> _send(RomEntry e, String rev) async =>
+      _ch.invokeMethod('send', {'id': e.id, 'rev': rev, 'dump': (await AppState.instance.library.romFile(e)).path});
 }
