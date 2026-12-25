@@ -55,7 +55,8 @@ class _CareState extends State<_Care> {
     final ok = widget.m.care(what | faces);
     // the new pose shows when the pet next idles: one step of the dial brings that on
     if (ok && (what | faces) & (ParadiseHandle.careSleep | ParadiseHandle.careWake | ParadiseHandle.careCheer) != 0) widget.m.turn(true);
-    setState(() => _note = ok ? done : 'No pet in this game yet.');
+    final seen = what & (ParadiseHandle.careSleep | ParadiseHandle.careWake) != 0;
+    setState(() => _note = !ok ? 'No pet in this game yet.' : (_pet?.sitter ?? false) && !seen ? 'The sitter is looking after it.' : done);
     _read();
   }
 
@@ -83,7 +84,7 @@ class _CareState extends State<_Care> {
             const SizedBox(height: 8),
             _row('Happiness', _bar(p.happy, 20)),
             const SizedBox(height: 8),
-            _row('Health', Text(p.sick == 0 ? 'Well' : 'Sick', style: TextStyle(color: p.sick == 0 ? Colors.greenAccent : Colors.redAccent))),
+            _row('Health', Text(p.sitter ? 'With the sitter' : p.sick == 0 ? 'Well' : 'Sick', style: TextStyle(color: p.sick == 0 ? Colors.greenAccent : Colors.redAccent))),
             const SizedBox(height: 8),
             _row('Stage', Text('${p.stageName} · character ${p.character.toRadixString(16).toUpperCase().padLeft(4, '0')} · planet level ${p.level}',
                 style: const TextStyle(color: Colors.white70))),
@@ -110,6 +111,11 @@ class _CareState extends State<_Care> {
                 style: TextStyle(fontSize: 12, color: Colors.white54)),
           ),
           if (_note != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_note!, style: const TextStyle(color: Colors.white60))),
+          if (p != null && p.sitter)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('The sitter is here. The nanny and the daycare wait until the sitter leaves.', style: TextStyle(color: Colors.white70)),
+            ),
           const Divider(height: 28),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
