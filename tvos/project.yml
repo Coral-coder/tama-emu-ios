@@ -19,12 +19,14 @@ targets:
       - path: Tama
       - path: ../ios/Shared
         group: Shared
+        excludes: [NearLink.swift] # tvOS has no WatchConnectivity
     settings:
       base:
         # the iPhone app's own ID: one app in App Store Connect, on both platforms
         PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.tama
         PRODUCT_NAME: TamaTV
         INFOPLIST_FILE: Tama/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Tama/Tama.entitlements
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "3"
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
@@ -43,6 +45,7 @@ targets:
       - path: check/ui
       - path: ../ios/Shared
         group: Shared
+        excludes: [NearLink.swift] # tvOS has no WatchConnectivity
     dependencies:
       - target: TamaTV
     settings:

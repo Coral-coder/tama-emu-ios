@@ -1,79 +1,87 @@
 import Foundation
 
-/// A game the phone sent: the dump, its key and the latest save.
-struct WatchGame: Codable, Identifiable, Equatable {
-  let id: String
-  var name: String
-  var key: UInt32
-  var savedAt: Double // when the save was last written (seconds since 1970)
-  var care: UInt32? // daycare kept up by itself (1 feed, 2 play, 4 cure), as set on the phone
-}
-
-/// The games on the watch: Documents/games/<id>/{dump.bin, game.save, meta.json}.
-final class WatchLibrary: ObservableObject {
+/// What the Watch keeps of the games: Documents/games/<id>/{dump.bin, dump.rev, game.save, meta.json}.
+/// The ROM comes from the iPhone, once; the saves through iCloud and from the iPhone (OneSeat).
+final class WatchLibrary: SeatFiles {
   static let shared = WatchLibrary()
-  @Published private(set) var games: [WatchGame] = []
-  @Published var status = ""
 
-  let root: URL = {
+  /// A game's facts. (savedAt and care: as the first versions wrote them.)
+  private struct Meta: Codable {
+    var id: String
+    var name: String
+    var key: UInt32
+    var savedAt = 0.0
+    var care: UInt32?
+    var nanny: Bool?
+    var careAt: Double?
+    var rom: String?
+  }
+
+  private let root: URL = {
     let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("games", isDirectory: true)
     try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
     return d
   }()
 
-  init() { reload() }
+  private func dir(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
+  private func dumpFile(_ id: String) -> URL { dir(id).appendingPathComponent("dump.bin") }
+  private func revFile(_ id: String) -> URL { dir(id).appendingPathComponent("dump.rev") }
+  private func metaFile(_ id: String) -> URL { dir(id).appendingPathComponent("meta.json") }
+  func saveFile(_ id: String) -> URL { dir(id).appendingPathComponent("game.save") }
 
-  func dir(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
-  func dump(_ id: String) -> URL { dir(id).appendingPathComponent("dump.bin") }
-  func save(_ id: String) -> URL { dir(id).appendingPathComponent("game.save") }
-  private func meta(_ id: String) -> URL { dir(id).appendingPathComponent("meta.json") }
-
-  func hasDump(_ id: String) -> Bool { FileManager.default.fileExists(atPath: dump(id).path) }
-
-  func reload() {
-    let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-    var out: [WatchGame] = []
-    for id in ids {
-      guard let d = try? Data(contentsOf: meta(id)), let g = try? JSONDecoder().decode(WatchGame.self, from: d), hasDump(id) else { continue }
-      out.append(g)
+  func games() -> [CloudTama.Record] {
+    ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).compactMap { id in
+      guard let d = try? Data(contentsOf: metaFile(id)), let m = try? JSONDecoder().decode(Meta.self, from: d) else { return nil }
+      return CloudTama.Record(id: m.id, name: m.name.replacingOccurrences(of: "Tamagotchi Paradise · ", with: ""), key: m.key, keep: m.care ?? 0, nanny: m.nanny ?? false,
+                              careAt: m.careAt ?? 0, rom: m.rom ?? rev(id) ?? "", version: .init(), at: m.savedAt, save: Data())
     }
-    DispatchQueue.main.async { self.games = out.sorted { $0.name < $1.name } }
   }
 
-  func store(_ g: WatchGame) {
+  func remember(_ g: CloudTama.Record) {
+    guard let d = try? JSONEncoder().encode(Meta(id: g.id, name: g.name, key: g.key, savedAt: g.at, care: g.keep, nanny: g.nanny, careAt: g.careAt, rom: g.rom)) else { return }
     try? FileManager.default.createDirectory(at: dir(g.id), withIntermediateDirectories: true)
-    if let d = try? JSONEncoder().encode(g) { try? d.write(to: meta(g.id)) }
-    reload()
+    try? d.write(to: metaFile(g.id), options: .atomic)
   }
 
-  func game(_ id: String) -> WatchGame? {
-    guard let d = try? Data(contentsOf: meta(id)) else { return nil }
-    return try? JSONDecoder().decode(WatchGame.self, from: d)
+  func save(_ id: String) -> Data? {
+    guard let d = try? Data(contentsOf: saveFile(id)), TvSave.whole(d) else { return nil }
+    return d
   }
 
-  /// Puts a received file in place (moved: WatchConnectivity deletes its copy afterwards).
-  func receive(file: URL, meta m: [String: Any]) {
-    guard let id = m["id"] as? String, let kind = m["kind"] as? String else { return }
+  func put(_ id: String, _ save: Data) {
     try? FileManager.default.createDirectory(at: dir(id), withIntermediateDirectories: true)
-    var g = game(id) ?? WatchGame(id: id, name: m["name"] as? String ?? id, key: 0x5AAF34FB, savedAt: 0)
-    if let n = m["name"] as? String { g.name = n }
-    if let k = m["key"] as? NSNumber { g.key = k.uint32Value }
-    if let c = m["care"] as? NSNumber { g.care = c.uint32Value }
-    if (m["last"] as? Bool) == true { UserDefaults.standard.set(id, forKey: "lastGame") }
-    let target = kind == "dump" ? dump(id) : save(id)
-    if kind == "save" {
-      let stamp = (m["savedAt"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970
-      // the newer save wins; the one being played here is never overwritten under it
-      if stamp < g.savedAt || Console.shared.playing == id { return }
-      g.savedAt = stamp
-    }
-    try? FileManager.default.removeItem(at: target)
+    try? save.write(to: saveFile(id), options: .atomic)
+  }
+
+  // ---- ROMs ----
+
+  private func rev(_ id: String) -> String? { try? String(contentsOf: revFile(id), encoding: .utf8) }
+
+  /// (A ROM from before they were told apart is taken for the right one.)
+  func dump(_ id: String, _ rom: String) -> URL? {
+    guard FileManager.default.fileExists(atPath: dumpFile(id).path), rev(id) ?? rom == rom else { return nil }
+    return dumpFile(id)
+  }
+
+  func want(_ id: String?) { if let id = id { PhoneLink.shared.want(id) } }
+
+  /// Puts a received ROM in place (WatchConnectivity deletes its own copy as soon as this returns).
+  func receive(_ file: URL, _ m: [String: Any]) {
+    guard m["kind"] as? String == "dump", let id = m["id"] as? String else { return }
+    try? FileManager.default.createDirectory(at: dir(id), withIntermediateDirectories: true)
+    let new = dir(id).appendingPathComponent("dump.new")
+    try? FileManager.default.removeItem(at: new)
     do {
-      try FileManager.default.moveItem(at: file, to: target)
+      try FileManager.default.moveItem(at: file, to: new)
+      try? FileManager.default.removeItem(at: revFile(id))
+      // (a running game has read its ROM whole)
+      try? FileManager.default.removeItem(at: dumpFile(id))
+      try FileManager.default.moveItem(at: new, to: dumpFile(id))
+      if let r = m["rev"] as? String { try Data(r.utf8).write(to: revFile(id), options: .atomic) }
     } catch {
-      try? FileManager.default.copyItem(at: file, to: target)
+      NSLog("WatchLibrary: \(error)")
+      return
     }
-    store(g)
-    DispatchQueue.main.async { self.status = kind == "dump" ? "\(g.name) arrived" : "Save of \(g.name) updated" }
+    DispatchQueue.main.async { OneSeat.shared.romCame(id) }
   }
 }

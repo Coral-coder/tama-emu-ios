@@ -34,6 +34,17 @@ class NativeBridge {
     }
   }
 
+  /// The changes of a Paradise's note (when, on its own clock in seconds, and to how many Hz), and
+  /// how far it has run (iOS).
+  static Future<void> notes(List<double> at, List<double> hz, double until) async {
+    _lastFreq = -1; // the next tone counts, whatever it is
+    try {
+      await _ch.invokeMethod('notes', {'at': at, 'hz': hz, 'until': until, 'volume': volume});
+    } catch (e) {
+      debugPrint('notes: $e');
+    }
+  }
+
   static Future<void> keepAlive(bool on, {String title = 'Tama', String text = 'Your Tamagotchi keeps living'}) async {
     try {
       await _ch.invokeMethod('keepAlive', {'on': on, 'title': title, 'text': text});

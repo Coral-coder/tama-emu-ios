@@ -2,12 +2,14 @@ import Flutter
 import Foundation
 import WatchConnectivity
 
-/// The phone side of the Apple Watch link (channel tama/watch): sends a game (its dump, key and
-/// save) to the watch, and hands saves coming back from the watch to the app.
+/// The phone side of the Apple Watch link (channel tama/watch): sends a game's ROM to the watch,
+/// and what each writes into iCloud the other hears at once. (Saves as files came from the first
+/// versions of the watch app.)
 final class WatchBridge: NSObject, WCSessionDelegate {
   private let channel: FlutterMethodChannel
   private let inbox: URL
   private var pending: [[String: Any]] = []
+  private var near: NearLink?
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "tama/watch", binaryMessenger: messenger)
@@ -16,6 +18,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     super.init()
     channel.setMethodCallHandler { [weak self] call, result in self?.handle(call, result) }
     if WCSession.isSupported() {
+      if let box = CloudBridge.shared?.box { near = NearLink(box, to: "watch") }
       WCSession.default.delegate = self
       WCSession.default.activate()
     }
@@ -35,23 +38,10 @@ final class WatchBridge: NSObject, WCSessionDelegate {
       guard WCSession.default.isPaired, WCSession.default.isWatchAppInstalled else {
         return result(FlutterError(code: "watch", message: "Install Tama on your Apple Watch first (Watch app on the iPhone → Available apps).", details: nil))
       }
-      let id = args["id"] as? String ?? ""
-      var meta: [String: Any] = ["last": args["last"] as? Bool ?? false, "id": id, "name": args["name"] as? String ?? id, "key": args["key"] as? NSNumber ?? 0x5AAF34FB, "care": args["care"] as? NSNumber ?? 0]
-      if (args["sendDump"] as? Bool) ?? true, let dump = args["dump"] as? String {
-        meta["kind"] = "dump"
-        WCSession.default.transferFile(URL(fileURLWithPath: dump), metadata: meta)
-      }
-      if let save = args["save"] as? String, FileManager.default.fileExists(atPath: save) {
-        // a copy: the save on the phone may change while it travels
-        let tmp = inbox.appendingPathComponent("out-\(id)-\(Int(Date().timeIntervalSince1970)).save")
-        try? FileManager.default.removeItem(at: tmp)
-        try? FileManager.default.copyItem(at: URL(fileURLWithPath: save), to: tmp)
-        meta["kind"] = "save"
-        meta["savedAt"] = Date().timeIntervalSince1970
-        for t in WCSession.default.outstandingFileTransfers where (t.file.metadata?["id"] as? String) == id && (t.file.metadata?["kind"] as? String) == "save" {
-          t.cancel()
-        }
-        WCSession.default.transferFile(tmp, metadata: meta)
+      // the ROM (the saves go through CloudBridge)
+      if let id = args["id"] as? String, let rev = args["rev"] as? String, let dump = args["dump"] as? String {
+        let same = WCSession.default.outstandingFileTransfers.contains { $0.file.metadata?["id"] as? String == id && $0.file.metadata?["rev"] as? String == rev }
+        if !same { WCSession.default.transferFile(URL(fileURLWithPath: dump), metadata: ["kind": "dump", "id": id, "rev": rev]) }
       }
       result(nil)
     case "call":
@@ -76,7 +66,20 @@ final class WatchBridge: NSObject, WCSessionDelegate {
     }
   }
 
-  func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
+  func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) { DispatchQueue.main.async { self.near?.begin() } }
+  func sessionWatchStateDidChange(_ session: WCSession) { DispatchQueue.main.async { self.near?.begin() } }
+  func sessionReachabilityDidChange(_ session: WCSession) {
+    if session.isReachable { DispatchQueue.main.async { self.near?.begin() } }
+  }
+  func session(_ session: WCSession, didReceiveMessage message: [String: Any]) { came(message) }
+  func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) { came(userInfo) }
+
+  private func came(_ m: [String: Any]) {
+    if near?.heard(m) == true { return }
+    // a game's ROM is missing on the watch
+    if let id = m["want"] as? String { DispatchQueue.main.async { self.channel.invokeMethod("want", arguments: id) } }
+  }
+
   func sessionDidBecomeInactive(_ session: WCSession) {}
   func sessionDidDeactivate(_ session: WCSession) { WCSession.default.activate() }
 

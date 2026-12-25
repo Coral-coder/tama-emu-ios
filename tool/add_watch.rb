@@ -46,6 +46,7 @@ w.build_configuration_list.default_configuration_is_visible = '0'
     'GENERATE_INFOPLIST_FILE' => 'NO',
     'ASSETCATALOG_COMPILER_APPICON_NAME' => 'AppIcon',
     'CODE_SIGN_STYLE' => 'Automatic',
+    'CODE_SIGN_ENTITLEMENTS' => 'TamaWatch/TamaWatch.entitlements',
     'DEVELOPMENT_TEAM' => team,
     'MARKETING_VERSION' => '1.0.0',
     'CURRENT_PROJECT_VERSION' => '1',
@@ -62,8 +63,12 @@ w.build_configuration_list.default_configuration_is_visible = '0'
 end
 
 group = project.main_group.new_group('TamaWatch', 'TamaWatch')
-%w[TamaWatchApp.swift WatchLibrary.swift Console.swift GamesView.swift PhoneLink.swift].each do |f|
+%w[TamaWatchApp.swift OneSeat.swift WatchLibrary.swift Console.swift GamesView.swift PhoneLink.swift].each do |f|
   w.source_build_phase.add_file_reference(group.new_reference(f))
+end
+# what the iPhone's, the Watch's and the Apple TV's app have in common
+%w[TvWire.swift CloudTama.swift TamaSeat.swift RelayBox.swift SkyBox.swift NearLink.swift Melody.swift].each do |f|
+  w.source_build_phase.add_file_reference(group.new_reference("../Shared/#{f}"))
 end
 group.new_reference('Info.plist')
 group.new_reference('TamaWatch-Bridging-Header.h')

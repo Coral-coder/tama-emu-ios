@@ -116,8 +116,8 @@ class _WatchInfo extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Apple Watch')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Your games go to the watch by themselves: whatever you play here is on the watch too, with its latest save. '
-            'Open Tama on the watch and it continues where you left off; when you come back here, the phone continues from the watch\'s save.'),
+        const Text('Your Tama is the same one on your iPhone, Apple Watch and Apple TV: open Tama on one of them and it goes on there where it is. '
+            'The games themselves go to the watch once, by themselves.'),
         const SizedBox(height: 16),
         FilledButton.icon(
           onPressed: () async {

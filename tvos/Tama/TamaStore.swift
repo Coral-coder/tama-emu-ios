@@ -1,34 +1,19 @@
 import Foundation
 
-/// A Tama staying on this TV: which game, under which lease, and how far its saves got.
-struct Stay: Codable, Equatable {
-  var id: String
-  var name: String
-  var lease: String
-  var key: UInt32
-  var care: UInt32
-  /// The ROM it runs on (see [TamaStore.dumpRev]).
-  var rev: String
-  /// The number of the newest save, and of the newest one the iPhone confirmed.
-  var n = 0
-  var sent = 0
-  /// Left: only its way back to the iPhone is still open.
-  var ended = false
-  /// Its last save was sent to the iPhone, which may have it although no answer came.
-  var flying = false
-}
-
-/// What this TV keeps. tvOS may clear an app's files whenever the app is not running; only the
-/// app's settings (up to 500 KB) are safe from that. So a Tama that stays here has its save in the
-/// settings, and the files (the ROM, the save the emulator works on) can be had again.
-final class TamaStore {
+/// What this TV keeps of the games: the ROM, the save the emulator works on, and their facts.
+/// tvOS may clear an app's files whenever the app is not running: the save is in iCloud then, and
+/// the ROM comes from the iPhone again.
+final class TamaStore: SeatFiles {
   private let defaults: UserDefaults
   let root: URL
-  static let room = 400 * 1024
+  /// The game whose ROM is needed from the iPhone.
+  private(set) var wanted: String?
+  var onWant: (() -> Void)?
 
   init(defaults: UserDefaults = .standard, root: URL? = nil) {
     self.defaults = defaults
     self.root = root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("games", isDirectory: true)
+    bringOver()
   }
 
   private func dir(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
@@ -36,71 +21,39 @@ final class TamaStore {
   func saveFile(_ id: String) -> URL { dir(id).appendingPathComponent("game.save") }
   private func revFile(_ id: String) -> URL { dir(id).appendingPathComponent("dump.rev") }
 
-  // ---- stays ----
+  // ---- games ----
 
-  func stays() -> [Stay] {
-    let ids = defaults.stringArray(forKey: "stays") ?? []
-    return ids.compactMap { stay($0) }
-  }
-
-  func stay(_ id: String) -> Stay? {
-    defaults.data(forKey: "stay." + id).flatMap { try? JSONDecoder().decode(Stay.self, from: $0) }
-  }
-
-  /// Remembers the stay, with its save when there is a new one. [file]: also puts it where the
-  /// emulator reads it (never while it runs: the file is its own then, and may be newer already).
-  func put(_ s: Stay, save: Data? = nil, file: Bool = false) {
-    if let d = save {
-      if file { write(d, to: saveFile(s.id)) }
-      let packed = TamaStore.pack(d)
-      let others = (defaults.stringArray(forKey: "stays") ?? []).filter { $0 != s.id }.reduce(0) { $0 + (defaults.data(forKey: "save." + $1)?.count ?? 0) }
-      // past the room there is, the settings would take the whole app down: the file alone then
-      if packed.count + others <= TamaStore.room {
-        defaults.set(packed, forKey: "save." + s.id)
-      } else {
-        defaults.removeObject(forKey: "save." + s.id)
-      }
+  func games() -> [CloudTama.Record] {
+    (defaults.stringArray(forKey: "games") ?? []).compactMap { id in
+      defaults.data(forKey: "game." + id).flatMap { try? JSONDecoder().decode(CloudTama.Record.self, from: $0) }
     }
-    if let j = try? JSONEncoder().encode(s) { defaults.set(j, forKey: "stay." + s.id) }
-    var ids = defaults.stringArray(forKey: "stays") ?? []
-    if !ids.contains(s.id) {
-      ids.append(s.id)
-      defaults.set(ids, forKey: "stays")
-    }
-    defaults.synchronize()
   }
 
-  /// The newest complete save of a stay: the file the emulator writes, or, when that was cleared,
-  /// the one in the settings.
+  func remember(_ g: CloudTama.Record) {
+    var g = g
+    g.save = Data()
+    guard let j = try? JSONEncoder().encode(g) else { return }
+    defaults.set(j, forKey: "game." + g.id)
+    let ids = defaults.stringArray(forKey: "games") ?? []
+    if !ids.contains(g.id) { defaults.set(ids + [g.id], forKey: "games") }
+  }
+
   func save(_ id: String) -> Data? {
-    if let f = try? Data(contentsOf: saveFile(id)), TvSave.whole(f) { return f }
-    return defaults.data(forKey: "save." + id).flatMap(TamaStore.unpack).flatMap { TvSave.whole($0) ? $0 : nil }
+    guard let f = try? Data(contentsOf: saveFile(id)), TvSave.whole(f) else { return nil }
+    return f
   }
 
-  /// The Tama is back on the iPhone.
-  func end(_ id: String) {
-    defaults.removeObject(forKey: "stay." + id)
-    defaults.removeObject(forKey: "save." + id)
-    defaults.set((defaults.stringArray(forKey: "stays") ?? []).filter { $0 != id }, forKey: "stays")
-    defaults.synchronize()
-    try? FileManager.default.removeItem(at: saveFile(id))
-  }
-
-  // ---- how it is looked after ----
-
-  /// The choices made here for this game; the iPhone's ([phone]) until there are any, and again
-  /// once it chose anew.
-  func care(_ id: String, phone: UInt32) -> CareChoice {
-    let c = defaults.data(forKey: "care." + id).flatMap { try? JSONDecoder().decode(CareChoice.self, from: $0) }
-    if let c = c, c.phone == phone { return c }
-    return CareChoice(nanny: c?.nanny ?? false, keep: phone, phone: phone)
-  }
-
-  func setCare(_ id: String, _ c: CareChoice) {
-    if let j = try? JSONEncoder().encode(c) { defaults.set(j, forKey: "care." + id) }
-  }
+  func put(_ id: String, _ save: Data) { write(save, to: saveFile(id)) }
 
   // ---- ROMs ----
+
+  func dump(_ id: String, _ rom: String) -> URL? { dumpRev(id) == rom ? dumpFile(id) : nil }
+
+  func want(_ id: String?) {
+    guard id != wanted else { return }
+    wanted = id
+    onWant?()
+  }
 
   /// Which ROM of this game is here, nil when there is none (or its file was cleared).
   func dumpRev(_ id: String) -> String? {
@@ -129,33 +82,44 @@ final class TamaStore {
     }
   }
 
-  // ---- the iPhone this TV belongs to ----
+  // ---- the key for the iPhone ----
 
+  /// This TV on the home network: its name there and the key for the encrypted connection. The
+  /// iPhone finds both in iCloud.
   func pairing() -> TvPairing {
     if let u = defaults.string(forKey: "pairing").flatMap({ URL(string: $0) }), let p = TvPairing(url: u) { return p }
     let p = TvPairing.fresh()
     defaults.set(p.url?.absoluteString, forKey: "pairing")
-    defaults.synchronize()
     return p
   }
 
-  // ---- packing ----
+  // ---- from the first version ----
 
-  private static func pack(_ d: Data) -> Data {
-    #if canImport(Darwin)
-      if let c = try? (d as NSData).compressed(using: .lzfse) { return Data([1]) + (c as Data) }
-    #endif
-    return Data([0]) + d
+  /// A Tama that was lent to this TV by the first version (TestFlight builds 76 to 78): its save,
+  /// kept in the settings or its file, and its facts.
+  private struct Stay: Codable {
+    var id: String
+    var name: String
+    var key: UInt32
+    var care: UInt32
+    var rev: String
   }
 
-  private static func unpack(_ d: Data) -> Data? {
-    guard let how = d.first else { return nil }
-    let b = Data(d.dropFirst())
-    if how == 0 { return b }
-    #if canImport(Darwin)
-      return (try? (b as NSData).decompressed(using: .lzfse)) as Data?
-    #else
-      return nil
-    #endif
+  private struct Choice: Codable {
+    var nanny: Bool
+    var keep: UInt32
+  }
+
+  private func bringOver() {
+    for id in defaults.stringArray(forKey: "stays") ?? [] {
+      if let s = defaults.data(forKey: "stay." + id).flatMap({ try? JSONDecoder().decode(Stay.self, from: $0) }) {
+        let c = defaults.data(forKey: "care." + id).flatMap { try? JSONDecoder().decode(Choice.self, from: $0) }
+        remember(CloudTama.Record(id: id, name: s.name, key: s.key, keep: c?.keep ?? s.care, nanny: c?.nanny ?? false, careAt: c == nil ? 0 : 1,
+                                  rom: s.rev, version: .init(), at: 0, save: Data()))
+        if save(id) == nil, let d = defaults.data(forKey: "save." + id).flatMap(Packed.open), TvSave.whole(d) { put(id, d) }
+      }
+      for k in ["stay.", "save.", "care."] { defaults.removeObject(forKey: k + id) }
+    }
+    defaults.removeObject(forKey: "stays")
   }
 }

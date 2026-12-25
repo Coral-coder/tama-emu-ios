@@ -55,9 +55,9 @@ jobs:
 
       - name: Hand-over checks
         run: |
-          swiftc -o "$RUNNER_TEMP/check" ios/Shared/TvWire.swift tvos/Tama/TamaStore.swift tvos/Tama/TamaSession.swift tvos/Tama/PadTracker.swift tvos/Tama/Care.swift tvos/check/main.swift
+          swiftc -o "$RUNNER_TEMP/check" ios/Shared/TvWire.swift ios/Shared/CloudTama.swift ios/Shared/TamaSeat.swift tvos/Tama/TamaStore.swift tvos/Tama/PadTracker.swift tvos/Tama/Care.swift tvos/check/main.swift
           "$RUNNER_TEMP/check"
-          swiftc -O -o "$RUNNER_TEMP/shared" ios/Shared/TvWire.swift ios/Shared/CloudTama.swift ios/Shared/Melody.swift ios/check/main.swift
+          swiftc -O -o "$RUNNER_TEMP/shared" ios/Shared/TvWire.swift ios/Shared/CloudTama.swift ios/Shared/TamaSeat.swift ios/Shared/RelayBox.swift ios/Shared/Melody.swift ios/check/main.swift
           "$RUNNER_TEMP/shared"
 
       - name: Build for the simulator
@@ -146,7 +146,19 @@ jobs:
             tail -80 build.log; exit 1
           fi
           tail -5 build.log
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' -c 'Print :NSBonjourServices' build/ios/iphoneos/Runner.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :NSBonjourServices' build/ios/iphoneos/Runner.app/Info.plist
+
+      - name: Build the Watch app, unsigned
+        run: |
+          tool/build_native.sh watchos
+          gem list -i xcodeproj > /dev/null || sudo gem install xcodeproj --no-document
+          ruby tool/add_watch.rb
+          cd ios
+          if ! xcodebuild -project Runner.xcodeproj -target TamaWatch -configuration Release -sdk watchos CODE_SIGNING_ALLOWED=NO build > watch.log 2>&1; then
+            grep -E 'rror: ' watch.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::${line#"$GITHUB_WORKSPACE/"}"; done
+            tail -80 watch.log; exit 1
+          fi
+          tail -3 watch.log
 
   # The *u marker, read on Linux so that other pushes cost no Mac.
   plan:
@@ -235,6 +247,9 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/signing.p12"
+
+      - name: Switch on iCloud for the app
+        run: python3 "$ASC" ensure-icloud --bundle-ids "$BUNDLE_ID"
 
       - name: Archive
         working-directory: tvos

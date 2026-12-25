@@ -3,45 +3,59 @@ import UserNotifications
 import WatchConnectivity
 import WatchKit
 
-/// The link with the phone: games and saves come in, saves go back.
+/// The link with the phone: ROMs come in, and what each writes into iCloud the other hears at once.
 final class PhoneLink: NSObject, WCSessionDelegate {
   static let shared = PhoneLink()
 
   func start() {
     guard WCSession.isSupported() else { return }
+    near = NearLink(OneSeat.shared.box, to: "phone")
     WCSession.default.delegate = self
     WCSession.default.activate()
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
   }
 
-  func sendSave(_ g: WatchGame) {
-    guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-    let lib = WatchLibrary.shared
-    let src = lib.save(g.id)
-    guard FileManager.default.fileExists(atPath: src.path) else { return }
-    // a copy: the game may write the save again while it is on its way
-    let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(g.id)-\(Int(g.savedAt)).save")
-    try? FileManager.default.removeItem(at: tmp)
-    guard (try? FileManager.default.copyItem(at: src, to: tmp)) != nil else { return }
-    // only the latest save matters
-    for t in WCSession.default.outstandingFileTransfers where (t.file.metadata?["id"] as? String) == g.id {
-      t.cancel()
-    }
-    WCSession.default.transferFile(tmp, metadata: ["kind": "save", "id": g.id, "savedAt": g.savedAt])
+  private var near: NearLink?
+  private var wanted: String?
+
+  /// A game's ROM is needed from the iPhone.
+  func want(_ id: String) {
+    wanted = id
+    ask()
   }
 
-  func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
+  private func ask() {
+    guard let id = wanted, WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+    wanted = nil
+    let m = ["want": id]
+    let queued = {
+      for t in WCSession.default.outstandingUserInfoTransfers where t.userInfo["want"] as? String == id { t.cancel() }
+      WCSession.default.transferUserInfo(m)
+    }
+    if WCSession.default.isReachable { WCSession.default.sendMessage(m, replyHandler: nil) { _ in queued() } } else { _ = queued() }
+  }
+
+  func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
+    DispatchQueue.main.async {
+      self.near?.begin()
+      self.ask()
+    }
+  }
+
+  func sessionReachabilityDidChange(_ session: WCSession) {
+    if session.isReachable { DispatchQueue.main.async { self.near?.begin() } }
+  }
 
   func session(_ session: WCSession, didReceive file: WCSessionFile) {
-    WatchLibrary.shared.receive(file: file.fileURL, meta: file.metadata ?? [:])
+    WatchLibrary.shared.receive(file.fileURL, file.metadata ?? [:])
   }
 
   func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-    calling(message)
+    if near?.heard(message) != true { calling(message) }
   }
 
   func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-    calling(userInfo)
+    if near?.heard(userInfo) != true { calling(userInfo) }
   }
 
   /// The pet calls (sent by the phone): a notification with sound, and a tap on the wrist.

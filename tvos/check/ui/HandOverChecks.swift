@@ -1,51 +1,55 @@
-import CoreImage
 import Network
 import XCTest
 
-/// The Apple TV app in the simulator, played with the remote, with an iPhone's side of the
-/// hand-over played by this test over the app's own encrypted connection. The "game" is our own
-/// test program (see program/check.c), which shows on screen what reached it.
+/// The Apple TV app in the simulator, played with the remote, with an iPhone's side of the one Tama
+/// played by this test: a folder stands in for iCloud, and the two also meet over the app's own
+/// encrypted connection. The "game" is our own test program (see program/check.c), which shows on
+/// screen what reached it.
 final class HandOverChecks: XCTestCase {
   private let pairing = TvPairing(id: "c4ec4000", key: Data(repeating: 0x5A, count: 32), host: "127.0.0.1", port: TvPairing.port)
   private var app: XCUIApplication!
+  private var sky = ""
 
   override func setUp() {
     continueAfterFailure = false
+    sky = "/tmp/tama-sky-" + UUID().uuidString
     app = XCUIApplication()
-    app.launchArguments = ["-pairing", "\"\(pairing.url!.absoluteString)\""]
+    app.launchArguments = ["-pairing", "\"\(pairing.url!.absoluteString)\"", "-cloud", sky]
   }
 
-  func test1TheTamaComesOverPlaysAndGoesHome() throws {
+  func test1TheTamaGoesOnWhereverItIsOpened() throws {
     app.launch()
     sleep(3)
-    let first = keep("1 waiting")
-    // the code on the screen is one the iPhone can use
-    let codes = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil)!.features(in: CIImage(cgImage: first))
-    let read = try XCTUnwrap(codes.compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first, "no code on the screen")
-    let link = try XCTUnwrap(URL(string: read).flatMap { TvPairing(url: $0) })
-    XCTAssertEqual(link.id, pairing.id)
-    XCTAssertEqual(link.key, pairing.key)
-    XCTAssertEqual(link.port, pairing.port)
+    keep("1 nothing yet")
+
+    // it lives on the iPhone; the TV hears of it, and where this TV is, the iPhone reads in iCloud
+    let phone = Phone(sky, "check", "Check")
+    phone.open()
+    phone.play(CheckSave.make(count: 3))
+    XCTAssertTrue(app.staticTexts["Check"].waitForExistence(timeout: 20), app.debugDescription)
+    keep("2 the ROM is needed")
+    let where_ = try XCTUnwrap(phone.tv())
+    XCTAssertEqual(where_.id, pairing.id)
+    XCTAssertEqual(where_.key, pairing.key)
+    XCTAssertEqual(where_.port, pairing.port)
+    XCTAssertNil(phone.taken)
 
     // a stranger without the key does not get in
     var wrong = pairing
     wrong.key = Data(repeating: 1, count: 32)
-    let stranger = Phone(wrong)
-    stranger.connect()
+    let stranger = Phone(sky, "check", "Check")
+    stranger.connect(wrong)
     sleep(3)
     XCTAssertFalse(stranger.ready)
-    stranger.close()
+    stranger.leaveNetwork()
 
-    // the iPhone comes in; the game played last starts by itself
-    let phone = Phone(pairing)
-    phone.connect()
-    try phone.expect("holds")
-    phone.sendGames()
-    var take = try phone.expect("take")
-    XCTAssertNil(take.string("rev"))
-    phone.send(TvMessage("dump", ["id": "check", "rev": "r1"], body: checkProgram))
-    phone.give(lease: "l1", CheckSave.make(count: 3))
-    var s = try shows("2 playing", pressed: 3)
+    // the iPhone comes near and gives the ROM; the TV takes the Tama over, with the last save
+    phone.connect(pairing)
+    try eventually("the ROM is asked for") { phone.romsSent == 1 }
+    try eventually("the TV takes it") { phone.taken == "Apple TV" }
+    phone.play(CheckSave.make(count: 3))
+    phone.leave()
+    var s = try shows("3 playing", pressed: 3)
     XCTAssertEqual(s.column, 8)
 
     // the remote: left edge, middle, right edge, Play/Pause, the pad's lower and upper edge
@@ -55,113 +59,111 @@ final class HandOverChecks: XCTestCase {
     push(.playPause)
     for _ in 0..<3 { push(.down) }
     push(.up)
-    s = try shows("3 played", pressed: 4)
+    s = try shows("4 played", pressed: 4)
     XCTAssertEqual(s.last, ["red", "green", "yellow", "magenta"])
     XCTAssertEqual(s.column, 10)
-    // the save of that press comes over while it plays
-    let during = try phone.expect("save") { CheckSave.count($0.body) == 4 }
-    XCTAssertFalse(during.bool("final"))
-    XCTAssertEqual(during.string("lease"), "l1")
+    // the save of that press is with the iPhone while it plays
+    try eventually("the save comes over") { phone.newest == 4 }
 
-    // Back: the Tama goes home, the app stays, with the list
+    // Back: the Tama is free, the app stays, with the list
     push(.menu)
-    let home = try phone.expect("save") { $0.bool("final") }
-    XCTAssertEqual(CheckSave.count(home.body), 4)
-    XCTAssertTrue(TvSave.whole(home.body ?? Data()))
-    sleep(2)
-    keep("4 games")
-    XCTAssertEqual(app.state, .runningForeground)
+    try eventually("the TV has left it") { phone.free }
     XCTAssertTrue(app.buttons["Check"].waitForExistence(timeout: 5))
+    sleep(1)
+    keep("5 games")
+    XCTAssertEqual(app.state, .runningForeground)
     XCTAssertTrue(app.buttons["Check"].hasFocus, app.debugDescription)
 
     // chosen again: the ROM is still here
     push(.select)
-    take = try phone.expect("take")
-    XCTAssertEqual(take.string("rev"), "r1")
-    phone.give(lease: "l2", home.body!)
-    _ = try shows("5 again", pressed: 4)
+    _ = try shows("6 again", pressed: 4)
     push(.select)
-    _ = try phone.expect("save") { CheckSave.count($0.body) == 5 }
+    try eventually("saved") { phone.newest == 5 }
 
     // the power goes, with the iPhone away: it plays on from there
     app.terminate()
-    phone.close()
+    phone.leaveNetwork()
     app.launch()
-    _ = try shows("6 after a power cut", pressed: 5)
+    _ = try shows("7 after a power cut", pressed: 5)
     push(.select)
-    _ = try shows("7 without the iPhone", pressed: 6)
-    sleep(3)
+    _ = try shows("8 without the iPhone", pressed: 6)
 
-    // the iPhone is back and wants it
-    let later = Phone(pairing)
-    later.connect()
-    let holds = try later.expect("holds")
-    XCTAssertEqual((holds.head["holds"] as? [[String: Any]])?.first?["lease"] as? String, "l2")
-    later.sendGames()
-    _ = try later.expect("save") { CheckSave.count($0.body) == 6 }
-    later.send(TvMessage("recall", ["id": "check", "lease": "l2"]))
-    let back = try later.expect("save") { $0.bool("final") }
-    XCTAssertEqual(CheckSave.count(back.body), 6)
-    sleep(2)
-    keep("8 called back")
+    // it is opened on the iPhone: the TV stops, and the iPhone has the last save
+    phone.open()
+    try eventually("the TV leaves it") { phone.arrived }
+    XCTAssertEqual(phone.takeOver(), 6)
+    XCTAssertTrue(app.staticTexts["Check is on your iPhone now."].waitForExistence(timeout: 5), app.debugDescription)
+    sleep(1)
+    keep("9 opened on the iPhone")
+    phone.play(CheckSave.make(count: 7))
 
-    // left with the TV button: it goes home from the background
+    // and back on the TV, while the iPhone still has it; left with the TV button
     push(.select)
-    _ = try later.expect("take")
-    later.give(lease: "l3", back.body!)
-    _ = try shows("9 once more", pressed: 6)
+    try eventually("the TV takes it") { phone.taken == "Apple TV" }
+    phone.leave()
+    _ = try shows("10 back on the TV", pressed: 7)
     push(.home)
-    let last = try later.expect("save") { $0.bool("final") }
-    XCTAssertEqual(last.string("lease"), "l3")
-    XCTAssertEqual(CheckSave.count(last.body), 6)
-    later.close()
+    try eventually("left from the background") { phone.free }
+    XCTAssertEqual(phone.newest, 7)
+    XCTAssertEqual(phone.asides, 0)
   }
 
   /// The care over the game (opened for the test: the simulator's remote has no pad to swipe on).
   func test2TheNannyIsChosenOnTheTV() throws {
+    let phone = Phone(sky, "care", "Care check")
+    phone.play(CheckSave.make(count: 2))
     app.launchArguments += ["-care", "YES"]
     app.launch()
-    let phone = Phone(pairing)
-    phone.connect()
-    try phone.expect("holds")
-    phone.sendGames()
-    if try phone.expect("take").string("rev") == nil { phone.send(TvMessage("dump", ["id": "check", "rev": "r1"], body: checkProgram)) }
-    phone.give(lease: "c1", CheckSave.make(count: 2))
+    try eventually("the TV is there") { phone.tv() != nil }
+    phone.connect(pairing)
     let off = app.buttons["Nanny: Off"], on = app.buttons["Nanny: On"]
     XCTAssertTrue(off.waitForExistence(timeout: 20), app.debugDescription)
     XCTAssertTrue(off.hasFocus, app.debugDescription)
     sleep(1)
-    keep("10 care")
+    keep("11 care")
     push(.select)
     XCTAssertTrue(on.waitForExistence(timeout: 5), app.debugDescription)
     push(.down)
     push(.select)
     XCTAssertTrue(app.buttons["Keep fed: On"].waitForExistence(timeout: 5), app.debugDescription)
+    try eventually("the iPhone knows") { phone.nanny && phone.keep == 1 }
     push(.up)
     push(.up)
     push(.select) // no pet in the test program
-    keep("11 care chosen")
+    keep("12 care chosen")
     // Back closes it; nothing of this reached the game
     push(.menu)
     sleep(1)
     XCTAssertFalse(on.exists)
-    var s = try shows("12 care closed", pressed: 2)
+    var s = try shows("13 care closed", pressed: 2)
     XCTAssertEqual(s.last, ["other", "other", "other", "other"])
     push(.select)
-    s = try shows("13 played on", pressed: 3)
+    s = try shows("14 played on", pressed: 3)
     // and it stays chosen
     push(.menu)
-    let home = try phone.expect("save") { $0.bool("final") }
-    sleep(2)
+    try eventually("left") { phone.free }
+    let row = app.buttons["Care check"]
+    XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription)
+    for _ in 0..<3 where !row.hasFocus { push(.up) }
     push(.select)
-    _ = try phone.expect("take")
-    phone.give(lease: "c2", home.body!)
     XCTAssertTrue(on.waitForExistence(timeout: 20), app.debugDescription)
     XCTAssertTrue(app.buttons["Keep fed: On"].exists)
     push(.menu)
     push(.menu)
-    _ = try phone.expect("save") { $0.bool("final") }
-    phone.close()
+    try eventually("left again") { phone.free }
+    phone.leaveNetwork()
+  }
+
+  private func eventually(_ what: String, _ f: () -> Bool) throws {
+    let end = Date() + 40
+    while !f() {
+      if Date() > end {
+        keep(what + " (did not happen)")
+        XCTFail("did not happen: \(what); in iCloud: \((try? FileManager.default.contentsOfDirectory(atPath: sky)) ?? [])")
+        throw Fault.timeout
+      }
+      RunLoop.current.run(until: Date() + 0.2)
+    }
   }
 
   /// Pressed as long as a thumb does it (press alone is over in 10 ms, before the program looks).
@@ -197,9 +199,9 @@ final class HandOverChecks: XCTestCase {
       if Date() > end {
         keep(name + " (not seen)")
         XCTFail("\(name): expected \(pressed), saw \(String(describing: s))")
-        throw Phone.Fault.timeout
+        throw Fault.timeout
       }
-      usleep(300_000)
+      RunLoop.current.run(until: Date() + 0.3)
     }
   }
 
@@ -231,54 +233,83 @@ final class HandOverChecks: XCTestCase {
   }
 }
 
-/// The iPhone's side.
+enum Fault: Error { case timeout }
+
+/// The iPhone's side: the same rules and the same box as its app has (CloudBridge, TvBridge).
+/// Everything on the main queue.
 final class Phone {
-  enum Fault: Error { case timeout }
+  private let box: RelayBox
+  private let cloud: CloudTama
+  private let facts: CloudTama.Record
+  private var id: String { facts.id }
+  private var file: Data?
+  private var waits: CloudTama.Before?
+  private var channel: TvChannel?
+  private(set) var ready = false
+  private(set) var romsSent = 0
+  private(set) var asides = 0
 
-  private let queue = DispatchQueue(label: "phone")
-  private let channel: TvChannel
-  private let lock = NSLock()
-  private var heard: [TvMessage] = []
-  private var up = false
-  var ready: Bool { lock.withLock { up } }
+  init(_ sky: String, _ id: String, _ name: String) {
+    let own = UserDefaults(suiteName: "phone-" + UUID().uuidString)!
+    box = RelayBox(sky: FolderBox(sky, changed: {}), home: HomeBox(own))
+    cloud = CloudTama(me: "phone", name: "iPhone", box: box, memory: HomeBox(own))
+    facts = CloudTama.Record(id: id, name: name, key: 0, keep: 0, nanny: false, rom: "r1", version: .init(), at: 0, save: Data())
+    cloud.putAside = { [weak self] _, _, _ in self?.asides += 1 }
+  }
 
-  init(_ p: TvPairing) {
-    channel = TvChannel(NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: p.port)!, using: TvChannel.parameters(p)), queue: queue)
-    channel.onReady = { [weak self] in self?.lock.withLock { self?.up = true } }
-    channel.onMessage = { [weak self] m in
+  // ---- the Tama ----
+
+  func open() { waits = cloud.claim(id) }
+  /// The device it was on has left it.
+  var arrived: Bool { waits.map { !cloud.waits(id, for: $0) } ?? true }
+  /// The save it goes on with here.
+  func takeOver() -> Int? {
+    if let r = cloud.newer(id, here: file) { file = Packed.open(r.save) }
+    return CheckSave.count(file)
+  }
+
+  func play(_ save: Data) {
+    file = save
+    cloud.saved(save, facts, played: 5)
+  }
+
+  func leave() { cloud.place(id, .left) }
+  var taken: String? { cloud.taken(id) }
+  var free: Bool { cloud.holder(id)?.on == .left }
+  /// The count in the save that counts now, whoever wrote it.
+  var newest: Int? { CheckSave.count(cloud.games().first { $0.id == id }.flatMap { Packed.open($0.save) }) }
+  var nanny: Bool { cloud.care(id)?.nanny ?? false }
+  var keep: UInt32? { cloud.care(id)?.keep }
+
+  // ---- the TV on the home network ----
+
+  func tv() -> TvPairing? {
+    box.keys().first { $0.hasPrefix("tv/") }.flatMap { box.get($0) }.flatMap { String(data: $0, encoding: .utf8) }.flatMap { URL(string: $0) }.flatMap { TvPairing(url: $0) }
+  }
+
+  func connect(_ p: TvPairing) {
+    let c = TvChannel(NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: p.port)!, using: TvChannel.parameters(p)), queue: .main)
+    channel = c
+    c.onReady = { [weak self, weak c] in
+      self?.ready = true
+      self?.box.link("tv") { k, v in c?.send(TvMessage("key", ["key": k], body: v)) }
+    }
+    c.onMessage = { [weak self, weak c] m in
       guard let self = self else { return }
-      self.lock.withLock { self.heard.append(m) }
-      if m.type == "save" {
-        // every save is confirmed, as the iPhone does once it has written it
-        self.channel.send(TvMessage("saved", ["id": m.string("id")!, "lease": m.string("lease")!, "n": m.int("n")!, "final": m.bool("final")]))
+      if m.type == "key", let k = m.string("key"), let v = m.body { self.box.hear(k, v, from: "tv") }
+      if m.type == "rom", let id = m.string("id") {
+        c?.send(TvMessage("rom", ["id": id, "rev": "r1"], body: checkProgram))
+        self.romsSent += 1
       }
     }
+    c.start()
   }
 
-  func connect() { channel.start() }
-  func close() { queue.sync { channel.close() } }
-  func send(_ m: TvMessage) { queue.async { self.channel.send(m) } }
-  func sendGames() { send(TvMessage("games", ["games": [["id": "check", "name": "Check", "last": true]]])) }
-  func give(lease: String, _ save: Data) {
-    send(TvMessage("give", ["id": "check", "name": "Check", "lease": lease, "key": 0, "care": 0, "rev": "r1"], body: save))
-  }
-
-  /// The next message of this kind (that fits); those before it are done with.
-  @discardableResult
-  func expect(_ type: String, _ fits: (TvMessage) -> Bool = { _ in true }) throws -> TvMessage {
-    let end = Date() + 40
-    while Date() < end {
-      let m: TvMessage? = lock.withLock {
-        guard let i = heard.firstIndex(where: { $0.type == type && fits($0) }) else { return nil }
-        let m = heard[i]
-        heard.removeSubrange(0...i)
-        return m
-      }
-      if let m = m { return m }
-      usleep(100_000)
-    }
-    XCTFail("no \(type) came; heard \(lock.withLock { heard.map { "\($0.head)" } }), connected \(ready)")
-    throw Fault.timeout
+  func leaveNetwork() {
+    box.link("tv", nil)
+    channel?.close()
+    channel = nil
+    ready = false
   }
 }
 
