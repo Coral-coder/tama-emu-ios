@@ -79,6 +79,8 @@ pub struct Tama {
     /// The first program as the chip's loader put it into the program RAM: every reset loads it
     /// anew there (a program that was started from it, or over it, is gone after a reset).
     pram_depart: Vec<u8>,
+    // the pages of the dump the loader decrypted (the startup code), as they are in the file
+    pages_du_fichier: Vec<(usize, Vec<u8>)>,
     /// The reset under way was asked by the program (the program RAM stays as it is).
     reset_doux: bool,
     /// The dump is of the kind with a second program (whatever board it runs on).
@@ -122,6 +124,7 @@ pub extern "C" fn tama_new() -> *mut Tama {
         couche: false,
         etage2_type: false,
         pram_depart: Vec::new(),
+        pages_du_fichier: Vec::new(),
         reset_doux: false,
         carte_paradise: false,
         horloge: 0,
@@ -159,6 +162,16 @@ pub unsafe extern "C" fn tama_load(t: *mut Tama, dump: *const c_char, key: u32, 
     t.m.device_key = if has_key != 0 { Some(key) } else { None };
     match t.m.load_firmware_file(&p) {
         Ok(r) => {
+            // The loader decrypts the startup code in place. An export must give it back as the
+            // file has it: flashed in clear under a table that says scrambled, the toy stays dead.
+            let fichier = std::fs::read(&p).unwrap_or_default();
+            t.pages_du_fichier = fichier
+                .chunks(0x1000)
+                .zip(t.m.bus.flash.data.chunks(0x1000))
+                .enumerate()
+                .filter(|(_, (a, b))| a != b)
+                .map(|(i, (a, _))| (i * 0x1000, a.to_vec()))
+                .collect();
             // The dumps were read with a weak battery flag set: without this the firmware shows its
             // battery message and switches off (as Capybara does on load).
             t.m.remplacer_la_pile();
@@ -1435,11 +1448,16 @@ pub unsafe extern "C" fn tama_sleeping(t: *const Tama) -> i32 {
 
 /// Snapshot of the whole machine (CPU, memories, peripherals) to a file. 0 ok, -1 error.
 /// Writes the whole 16 MB flash as the toy holds it now: the original dump with the game's save
-/// in it (0x1000.. and 0xEFE000..). Flashed to the real toy, it carries on with this save.
+/// in it, the startup code still scrambled. Flashed to the real toy, it carries on with this save.
 #[no_mangle]
 pub unsafe extern "C" fn tama_export_flash(t: *const Tama, path: *const c_char) -> i32 {
     let Some(p) = path_of(path) else { return -1 };
-    match std::fs::write(p, &(*t).m.bus.flash.data) {
+    let t = &*t;
+    let mut image = t.m.bus.flash.data.clone();
+    for (a, page) in &t.pages_du_fichier {
+        image[*a..*a + page.len()].copy_from_slice(page);
+    }
+    match std::fs::write(p, &image) {
         Ok(()) => 0,
         Err(_) => -1,
     }
