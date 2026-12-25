@@ -1,0 +1,41 @@
+# Plays the real games, from the encrypted copies the iPhone build uses, and prints numbers only:
+# how fast the emulator runs them on a processor like the Apple TV's, how short their notes are,
+# whether the screen stays lit when the console is left alone, how much a save weighs. Nothing of
+# a game is printed or kept.
+name: Real games
+
+on:
+  pull_request:
+    paths:
+      - "native/**"
+      - "third_party/capybara"
+      - "tool/real_games/**"
+      - ".github/workflows/real-games.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-games-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [water, land, sky, jade-forest, tropical, glacier, neon-planets, all-lands, my-lab, my-lab-toy]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - name: The games
+        env:
+          ROM_KEY: ${{ secrets.ROM_KEY }}
+        run: tool/roms.sh decrypt
+      - name: Play them
+        run: tool/real_games/run.sh 150 paradise-${{ matrix.game }}
