@@ -940,7 +940,7 @@ class _SavesScreenState extends State<SavesScreen> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(_charName(c, c.pet.pet.id), style: Theme.of(context).textTheme.titleMedium),
-                      Text('Paradise ${editionNames[c.edition] ?? ''} · planet level ${c.pet.pet.level}${c.pet.pet.isSick ? ' · sick' : ''}${c.pet.pet.withSitter ? ' · with the sitter' : ''}'),
+                      Text('Paradise ${editionNames[c.edition] ?? ''} · planet level ${c.pet.pet.level}${c.pet.pet.isSick ? ' · sick' : ''}${c.pet.pet.isGone ? ' · died' : ''}${c.pet.pet.withSitter ? ' · with the sitter' : ''}'),
                       Text('${c.source}${c.edited ? ' · changed here' : ''}', style: const TextStyle(fontSize: 12, color: Colors.white54)),
                     ]),
                   ),
@@ -986,8 +986,8 @@ class _SavesScreenState extends State<SavesScreen> {
                 onTap: _busy ? null : _chooseChar,
               ),
               SwitchListTile(
-                title: const Text('Full care'),
-                subtitle: const Text('Fed, happy and healthy'),
+                title: Text(c.pet.pet.isGone ? 'Revive' : 'Full care'),
+                subtitle: Text(c.pet.pet.isGone ? 'Back to life, fed, happy and healthy' : 'Fed, happy and healthy'),
                 value: _care,
                 onChanged: _busy ? null : (v) => setState(() => _care = v),
               ),

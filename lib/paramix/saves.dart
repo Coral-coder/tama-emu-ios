@@ -300,7 +300,11 @@ class ParaPet {
   /// The pet's condition byte: 0 well, 1 the game's sitter is there, 2 and up unwell (a cold,
   /// an injury, dying and so on).
   bool get withSitter => sick == 1;
-  bool get isSick => sick > 1;
+  bool get isSick => sick > 1 && !isGone;
+
+  /// Dying or dead (4 and up). The record still holds the Tama, so it can be brought back until
+  /// the game moves on to a new egg.
+  bool get isGone => sick >= 4;
   Map<String, int> toJson() => {'level': level, 'id': id, 'stage': stage, 'hunger': hunger, 'happy': happy, 'sick': sick};
 }
 

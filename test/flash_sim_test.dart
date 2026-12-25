@@ -293,6 +293,11 @@ void saveFlowTests() {
     final ch = sf.petChange(o.pet, level: 7, char: sf.PetChar(4011, 5, 'Mametchi', 'Land'), care: true);
     final edited = sf.petApply(o, ch);
     expect(paraPet(edited, 1)!.toJson(), {'level': 7, 'id': 4011, 'stage': 5, 'hunger': 6, 'happy': 20, 'sick': 0});
+    // no countdown to a death left behind (Land: record 0x104, countdowns at +0x7C)
+    expect(paraSettings(edited, 1)!.sublist(0x104 + 0x7C, 0x104 + 0x84), List.filled(8, 0));
+    // a dead Tama is told from a sick one; care is what brings it back
+    final dead = ParaPet(level: 2, id: 2003, stage: 3, hunger: 0, happy: 0, sick: 6);
+    expect([dead.isGone, dead.isSick], [true, false]);
 
     // "Save to device": only the pages that differ (two settings blocks, the Tama's file), the clock
     final c = sf.devSaveCheck(edited, d.edition, d.name);
