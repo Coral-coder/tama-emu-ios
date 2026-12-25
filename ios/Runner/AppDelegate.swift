@@ -8,6 +8,7 @@ import UserNotifications
   private let tone = TamaTone()
   private var usb: UsbDriverBridge?
   private var watch: WatchBridge?
+  private var tv: TvBridge?
   private var channel: FlutterMethodChannel?
   /// The game whose notification was tapped, until the app has taken it.
   private var opened: String?
@@ -36,6 +37,7 @@ import UserNotifications
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TamaNative") else { return }
     usb = UsbDriverBridge(messenger: registrar.messenger())
     watch = WatchBridge(messenger: registrar.messenger())
+    tv = TvBridge(messenger: registrar.messenger())
     let channel = FlutterMethodChannel(name: "tama/native", binaryMessenger: registrar.messenger())
     self.channel = channel
     channel.setMethodCallHandler { [weak self] call, result in

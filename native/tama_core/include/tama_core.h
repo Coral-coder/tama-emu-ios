@@ -17,10 +17,19 @@ uint64_t tama_cycles_per_second(void);
 int32_t tama_running(const Tama *t);
 /// 128 x 128 RGB565; returns 1 when it changed.
 int32_t tama_screen(Tama *t, uint16_t *out);
+/// out[0] width, out[1] height: 128 x 128, or 160 x 128 on the boards with the wide panel.
+void tama_screen_size(const Tama *t, uint32_t *out);
+/// The whole screen as RGB565 into out, which holds cap values; 1 when it changed, -1 too small.
+int32_t tama_screen_full(Tama *t, uint16_t *out, uint32_t cap);
 /// Pins: A 0x09, B 0x0B, C 0x0A, wheel press 0x08, encoder 0x20 / 0x21.
 void tama_press(Tama *t, uint32_t pin);
 void tama_release(Tama *t, uint32_t pin);
 float tama_note(Tama *t);
+/// The console's clock: cycles run (and skipped asleep) since it was loaded.
+uint64_t tama_clock(const Tama *t);
+/// The changes of the note since the last call, oldest first: the clock at each and the note in Hz
+/// (0: silence). Returns how many, at most max.
+uint32_t tama_note_events(Tama *t, uint64_t *at, float *hz, uint32_t max);
 uint32_t tama_sounds(const Tama *t);
 int32_t tama_sleeping(const Tama *t);
 /// Local time in seconds since 2025-01-01 (the firmware's epoch).

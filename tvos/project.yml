@@ -1,0 +1,62 @@
+# The Apple TV app (tvos/Tama around native/tama_core): xcodegen generate, in this folder, after
+# tool/build_native.sh tvos (or tvos-sim). Version and build come from the workflow.
+name: TamaTV
+options:
+  bundleIdPrefix: com.lightwave
+  deploymentTarget:
+    tvOS: "17.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+targets:
+  TamaTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Tama
+      - path: ../ios/Shared
+        group: Shared
+    settings:
+      base:
+        # the iPhone app's own ID: one app in App Store Connect, on both platforms
+        PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.tama
+        PRODUCT_NAME: TamaTV
+        INFOPLIST_FILE: Tama/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        SWIFT_OBJC_BRIDGING_HEADER: Tama/Tama-Bridging-Header.h
+        HEADER_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../native/tama_core/include"]
+        "OTHER_LDFLAGS[sdk=appletvos*]": ["$(inherited)", "$(SRCROOT)/../native/tama_core/target/aarch64-apple-tvos/release/libtama_core.a"]
+        "OTHER_LDFLAGS[sdk=appletvsimulator*]": ["$(inherited)", "$(SRCROOT)/../native/tama_core/target/aarch64-apple-tvos-sim/release/libtama_core.a"]
+        "ARCHS[sdk=appletvsimulator*]": arm64
+        ENABLE_PREVIEWS: NO
+        CODE_SIGN_STYLE: Automatic
+  # The app played in the simulator with the remote, against an iPhone's side in the test.
+  TamaTVChecks:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - path: check/ui
+      - path: ../ios/Shared
+        group: Shared
+    dependencies:
+      - target: TamaTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lightwave.tama.checks
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TamaTV
+schemes:
+  TamaTV:
+    build:
+      targets:
+        TamaTV: all
+        TamaTVChecks: [test]
+    test:
+      targets: [TamaTVChecks]
+    archive:
+      config: Release

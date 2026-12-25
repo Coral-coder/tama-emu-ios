@@ -16,6 +16,9 @@
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		7A760E2E2CF348A75F64FF60 /* UsbDriverBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EE2CC1CBEE8F706CF8F1DE3 /* UsbDriverBridge.swift */; };
+		7E57A0010000000000000002 /* TvBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0010000000000000001 /* TvBridge.swift */; };
+		7E57A0020000000000000002 /* TvWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0020000000000000001 /* TvWire.swift */; };
+		7E57A0030000000000000002 /* TvChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57A0030000000000000001 /* TvChannel.swift */; };
 		927641EFEBE186ED15D54654 /* WatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49CC3FE29679CD83A247E292 /* WatchBridge.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
@@ -56,6 +59,9 @@
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		37856CCF0271947C72B7009E /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		7E57A0010000000000000001 /* TvBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TvBridge.swift; sourceTree = "<group>"; };
+		7E57A0020000000000000001 /* TvWire.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TvWire.swift; path = ../Shared/TvWire.swift; sourceTree = "<group>"; };
+		7E57A0030000000000000001 /* TvChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TvChannel.swift; path = ../Shared/TvChannel.swift; sourceTree = "<group>"; };
 		49CC3FE29679CD83A247E292 /* WatchBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchBridge.swift; sourceTree = "<group>"; };
 		629B64DD6FA31DEAC6795216 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -177,6 +183,9 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				1EE2CC1CBEE8F706CF8F1DE3 /* UsbDriverBridge.swift */,
 				49CC3FE29679CD83A247E292 /* WatchBridge.swift */,
+				7E57A0010000000000000001 /* TvBridge.swift */,
+				7E57A0020000000000000001 /* TvWire.swift */,
+				7E57A0030000000000000001 /* TvChannel.swift */,
 				C40B6153D9981A5C29E26A0D /* IOKitShim.c */,
 				CF642DBB6482AF8B225F66FB /* IOKitShim.h */,
 			);
@@ -406,6 +415,9 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				7A760E2E2CF348A75F64FF60 /* UsbDriverBridge.swift in Sources */,
 				927641EFEBE186ED15D54654 /* WatchBridge.swift in Sources */,
+				7E57A0010000000000000002 /* TvBridge.swift in Sources */,
+				7E57A0020000000000000002 /* TvWire.swift in Sources */,
+				7E57A0030000000000000002 /* TvChannel.swift in Sources */,
 				BCF0F25CC5DD4E85B9255F3B /* IOKitShim.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
