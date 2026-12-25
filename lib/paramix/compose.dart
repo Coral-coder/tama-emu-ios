@@ -13,8 +13,10 @@ class ComposeAssets {
   const ComposeAssets({required this.feld, required this.feldS, required this.stubFeld, required this.stubEmu, required this.six, this.nanny, this.feldNanny});
   final Uint8List feld, feldS, stubFeld, stubEmu, six;
 
-  /// The nanny's code, and the menu with its Nanny page (tool/nanny_mod/build.sh).
-  final Uint8List? nanny, feldNanny;
+  /// The nanny's code for each game (by [nannyAsset]), and the menu with its Nanny page
+  /// (tool/nanny_mod/build.sh).
+  final Map<String, Uint8List>? nanny;
+  final Uint8List? feldNanny;
 }
 
 class ComposeOptions {
@@ -55,7 +57,7 @@ class ComposeOptions {
   /// Several saves with field choice; items and Tamapoints; change Tama; play time earns points.
   final bool fields, bag, tama, gplay;
 
-  /// Auto nanny, set on the menu's Tama page (Tropical). Takes the Tama part of the menu with it.
+  /// Auto nanny, set on the menu's Tama page. Takes the Tama part of the menu with it.
   final bool nanny;
 
   /// More fields (Tropical / Glacier: all 6 from [sixSource]; Jade Forest: Sky), or take them out.
@@ -160,9 +162,10 @@ Uint8List composeRom(Uint8List src, ComposeOptions o, ComposeAssets a) {
   }
 
   if (o.nanny) {
-    if (a.nanny == null || a.feldNanny == null) throw ComposeError('Nanny not built in: its program is missing.');
+    final code = a.nanny?[nannyAsset(rom)];
+    if (nannyAsset(rom) != null && (code == null || a.feldNanny == null)) throw ComposeError('Nanny not built in: its program is missing.');
     try {
-      rom = nannyApply(rom, a.nanny!);
+      rom = nannyApply(rom, code ?? Uint8List(0));
     } catch (e) {
       throw ComposeError('Nanny not built in: ${_msg(e)}');
     }

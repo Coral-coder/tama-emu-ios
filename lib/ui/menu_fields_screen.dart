@@ -65,7 +65,7 @@ class _MenuFieldsScreenState extends State<MenuFieldsScreen> {
   Future<ComposeAssets> _load() async {
     Future<Uint8List> f(String n) async => (await rootBundle.load('assets/paramix/$n')).buffer.asUint8List();
     return _assets ??= ComposeAssets(
-        feld: await f('feld.bin'), feldS: await f('feld_s.bin'), stubFeld: await f('stub_feld_tpl.bin'), stubEmu: await f('stub_tpl.bin'), six: await f('six.bin'), nanny: await f('nanny_tropical.bin'), feldNanny: await f('feld_nanny.bin'));
+        feld: await f('feld.bin'), feldS: await f('feld_s.bin'), stubFeld: await f('stub_feld_tpl.bin'), stubEmu: await f('stub_tpl.bin'), six: await f('six.bin'), nanny: {for (final n in nannyAssets) n: await f(n)}, feldNanny: await f('feld_nanny.bin'));
   }
 
   Future<void> _pick(RomEntry e) async {
