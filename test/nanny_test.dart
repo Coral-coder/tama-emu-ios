@@ -21,6 +21,7 @@ Uint8List fakeTropical() {
   for (var i = 0; i < handlers.length; i++) {
     w32(r, 0xA5830 + 28 * (28 + i) + 8, handlers[i]);
   }
+  w32(r, 0xA5830 + 28 * 74 + 8, 0x10014DBD);
   return r;
 }
 

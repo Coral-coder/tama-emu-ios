@@ -16,43 +16,34 @@ minute:
   .global home_update
   .thumb_func
 home_update:
-  push {r0-r3, r12, lr}
-  bl touched
-  pop {r0-r3, r12, lr}
-  b.w 0x1001b300
+  b.w home_screen
   @ the space screen's update handler (its scene table pointer is moved here)
   .org 0x40
   .global space_update
   .thumb_func
 space_update:
-  push {r0-r3, r12, lr}
-  bl touched
-  pop {r0-r3, r12, lr}
-  b.w 0x1001b688
+  b.w space_screen
   @ the field screen's update handler (its scene table pointer is moved here)
   .org 0x60
   .global field_update
   .thumb_func
 field_update:
-  push {r0-r3, r12, lr}
-  bl touched
-  pop {r0-r3, r12, lr}
-  b.w 0x1001aad8
+  b.w field_screen
   @ the cell screen's update handler (its scene table pointer is moved here)
   .org 0x80
   .global cell_update
   .thumb_func
 cell_update:
-  push {r0-r3, r12, lr}
-  bl touched
-  pop {r0-r3, r12, lr}
-  b.w 0x10019f5c
+  b.w cell_screen
   @ the field2 screen's update handler (its scene table pointer is moved here)
   .org 0xa0
   .global field2_update
   .thumb_func
 field2_update:
-  push {r0-r3, r12, lr}
-  bl touched
-  pop {r0-r3, r12, lr}
-  b.w 0x1001a400
+  b.w field2_screen
+  @ the farewell screen's update handler (its scene table pointer is moved here)
+  .org 0xc0
+  .global dead_update
+  .thumb_func
+dead_update:
+  b.w dead_screen
