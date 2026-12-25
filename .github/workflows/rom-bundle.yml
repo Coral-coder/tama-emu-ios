@@ -1,0 +1,25 @@
+# One-off: opens the built-in ROMs on the runner, locks the bundle to one certificate and parks it
+# in a draft release (only people with push access see drafts). Nothing from a ROM is printed.
+name: ROM bundle (one-off)
+on:
+  push:
+    branches: [rom-bundle-tmp]
+permissions:
+  contents: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open, lock, park as a draft
+        env:
+          ROM_KEY: ${{ secrets.ROM_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tool/roms.sh decrypt
+          test -f assets/roms/index.json
+          tar -C assets -cf "$RUNNER_TEMP/roms.tar" roms
+          openssl cms -encrypt -binary -stream -aes-256-cbc -outform DER -in "$RUNNER_TEMP/roms.tar" -out "$RUNNER_TEMP/rom-bundle.cms" .github/rom-bundle.crt
+          rm -rf "$RUNNER_TEMP/roms.tar" assets/roms
+          gh release create rom-bundle-tmp --draft --target "$GITHUB_SHA" --title "temporary" --notes "temporary, delete" "$RUNNER_TEMP/rom-bundle.cms"
