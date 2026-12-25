@@ -257,11 +257,15 @@ class AppState extends ChangeNotifier {
       ..keepScreenOn = keepScreenOn
       ..autoCareBits = autoCare(e)
       ..nanny = nanny(e.id)
-      ..onSaved = ((played) => CloudLink.instance.saved(e.id, played))
+      ..onSaved = ((played) {
+        CloudLink.instance.saved(e.id, played);
+        unawaited(updateWidget(e.id, m));
+      })
       ..onNanny = (did) {
         unawaited(NativeBridge.notify(e.name.replaceFirst('Tamagotchi Paradise · ', ''), 'The nanny $did.', game: e.id));
       }
       ..onCall = (t) {
+        unawaited(updateWidget(e.id, m, now: true));
         final name = t.replaceFirst('Tamagotchi Paradise · ', '');
         final why = callReason(m.pet());
         unawaited(() async {
@@ -370,6 +374,33 @@ class AppState extends ChangeNotifier {
   static Uint8List _png4x((Uint8List, int, int) p) => img.encodePng(img.copyResize(
       img.Image.fromBytes(width: p.$2, height: p.$3, bytes: p.$1.buffer, numChannels: 4),
       width: p.$2 * 4, height: p.$3 * 4, interpolation: img.Interpolation.nearest));
+
+  DateTime? _widgetAt;
+
+  /// The Home Screen widget shows the Tama played last. It is told when the app leaves the screen
+  /// and when the pet calls, else every 5 minutes (20 in the background, where iOS redraws a
+  /// widget only so many times a day).
+  Future<void> updateWidget(String id, ParadiseMachine m, {bool now = false}) async {
+    if (id != prefs.getString('lastParadise')) return;
+    final t = DateTime.now();
+    final every = Duration(minutes: _bgAt == null ? 5 : 20);
+    if (!now && _widgetAt != null && t.difference(_widgetAt!) < every) return;
+    final p = m.pet();
+    if (p == null || !p.exists) return;
+    _widgetAt = t;
+    final name = m.title.replaceFirst('Tamagotchi Paradise · ', '');
+    await saveShot(id, m); // (a dark screen keeps the picture from before)
+    final f = shotFile(id);
+    final picture = await f.exists() ? await f.readAsBytes() : null;
+    await NativeBridge.widget({
+      'name': name,
+      'hunger': p.hunger,
+      'happy': p.happy,
+      'sick': p.sick,
+      'sitter': p.sitter,
+      'picture': picture,
+    });
+  }
 
   /// The last picture of a game's screen (shown on its card while it is not running).
   File shotFile(String id) => File('${library.docs.path}/shots/$id.png');
@@ -537,7 +568,11 @@ class AppState extends ChangeNotifier {
       g.value.background = true;
       g.value.releaseAll();
       g.value.save();
-      unawaited(saveShot(g.key, g.value));
+      if (g.key == prefs.getString('lastParadise')) {
+        unawaited(updateWidget(g.key, g.value, now: true));
+      } else {
+        unawaited(saveShot(g.key, g.value));
+      }
       if (!backgroundRun) g.value.pause();
     }
     partner?.background = true;

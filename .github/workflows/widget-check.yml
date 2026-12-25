@@ -1,0 +1,35 @@
+# Compiles the Home Screen widget (ios/TamaWidget) on pull requests that touch it, unsigned.
+# The iPhone app around it is built by the Apple TV workflow's "phone" check.
+name: Widget
+
+on:
+  pull_request:
+    paths:
+      - "ios/TamaWidget/**"
+      - "tool/add_widget.rb"
+      - ".github/workflows/widget-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  widget:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 27 or later
+        run: bash .github/scripts/select-xcode.sh
+
+      - name: Build the widget, unsigned
+        run: |
+          gem list -i xcodeproj > /dev/null || sudo gem install xcodeproj --no-document
+          ruby tool/add_widget.rb
+          cd ios
+          if ! xcodebuild -project Runner.xcodeproj -target TamaWidget -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build > widget.log 2>&1; then
+            grep -E 'rror: ' widget.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::${line#"$GITHUB_WORKSPACE/"}"; done
+            tail -80 widget.log; exit 1
+          fi
+          grep -E 'warning: ' widget.log | grep TamaWidget | sort -u | head -20 || true
+          tail -3 widget.log

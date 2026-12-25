@@ -1,7 +1,9 @@
 import AVFoundation
 import Flutter
+import Security
 import UIKit
 import UserNotifications
+import WidgetKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -67,6 +69,20 @@ import UserNotifications
       case "keepScreenOn":
         UIApplication.shared.isIdleTimerDisabled = args["on"] as? Bool ?? false
         result(nil)
+      case "widget":
+        // the pet as the Home Screen widget shows it (ios/TamaWidget)
+        var d: [String: Any] = [
+          "name": args["name"] as? String ?? "Tama",
+          "hunger": args["hunger"] as? Int ?? 0,
+          "happy": args["happy"] as? Int ?? 0,
+          "sick": args["sick"] as? Int ?? 0,
+          "sitter": args["sitter"] as? Bool ?? false,
+          "at": Date(),
+        ]
+        if let picture = args["picture"] as? FlutterStandardTypedData { d["picture"] = picture.data }
+        WidgetStore.write(d)
+        WidgetCenter.shared.reloadAllTimelines()
+        result(nil)
       case "askToNotify":
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         result(nil)
@@ -95,6 +111,29 @@ import UserNotifications
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+  }
+}
+
+/// What the app hands its widget, in the keychain group both belong to.
+enum WidgetStore {
+  static func write(_ d: [String: Any]) {
+    guard let group = Bundle.main.object(forInfoDictionaryKey: "TamaKeychainGroup") as? String,
+          let data = try? PropertyListSerialization.data(fromPropertyList: d, format: .binary, options: 0) else { return }
+    let item: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "tama.widget",
+      kSecAttrAccount as String: "pet",
+      kSecAttrAccessGroup as String: group,
+    ]
+    // readable by the widget while the phone is locked
+    var value: [String: Any] = [
+      kSecValueData as String: data,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+    ]
+    if SecItemUpdate(item as CFDictionary, value as CFDictionary) == errSecItemNotFound {
+      value.merge(item) { a, _ in a }
+      SecItemAdd(value as CFDictionary, nil)
     }
   }
 }
