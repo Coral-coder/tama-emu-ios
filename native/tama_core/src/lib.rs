@@ -315,6 +315,12 @@ const C_CONTENT: u16 = 0x0D; // hunger 5 or more, happiness 10 or more
 const C_PLEURE: u16 = 0x0E; // hunger 2 or less
 const C_MALADE: u16 = 0x17; // sick (the skull)
 const C_APPEL: u16 = 0x1B; // crying for the first care, after hatching
+
+/// The pet's condition, at +0x10 of its record, as the firmware numbers and names it: 0 normal,
+/// 1 looked after by the sitter hired in the lab, 2 a cold, 3 an injury, 4 to 6 on its way to
+/// death and dead, 7 ascended. The hired sitter is nothing but this 1: whoever writes over it
+/// sends the sitter away.
+const E_GARDE: u8 = 1;
 const COMPORTEMENTS: [u16; 7] = [C_DODO, C_NORMAL, C_FACHE, C_CONTENT, C_PLEURE, C_MALADE, C_APPEL];
 
 impl Tama {
@@ -878,6 +884,9 @@ impl Tama {
     /// up (64) set the behaviour of the pet on screen, which the game only works out when it
     /// builds the field or when a meter crosses a limit by itself: it does not see the record
     /// change under it, so a crying or sick pet went on crying after the care.
+    ///
+    /// While the game's own sitter looks after the pet nothing of it is touched (E_GARDE): only
+    /// the pictures of sleep and wake still work.
     fn soins(&mut self, quoi: u32) -> bool {
         let Some((o, t)) = self.trouver_bloc() else { return false };
         let caca = self.place_du_caca();
@@ -887,6 +896,7 @@ impl Tama {
         if ram[p + 4] == 0 && ram[p + 5] == 0 {
             return false; // no pet (yet)
         }
+        let quoi = if ram[p + 0x10] == E_GARDE { quoi & (SOIN_DODO | SOIN_REVEIL) } else { quoi };
         if quoi & SOIN_REPAS != 0 && ram[p + 0x1C] < 6 {
             ram[p + 0x1C] = 6;
         }
@@ -907,7 +917,7 @@ impl Tama {
         let Some((_, c)) = scene else { return true };
         let actuel = u16::from_le_bytes([ram[c], ram[c + 1]]);
         // what the game picks when it builds the field with these meters (seen on Water)
-        let content = ram[p + 0x10] == 0 && ram[p + 0x1C] >= 5 && ram[p + 0x1D] >= 10;
+        let content = ram[p + 0x10] <= E_GARDE && ram[p + 0x1C] >= 5 && ram[p + 0x1D] >= 10;
         let mut voulu = None;
         if quoi & SOIN_HUMEUR != 0 && content && [C_FACHE, C_PLEURE, C_MALADE, C_APPEL].contains(&actuel) {
             voulu = Some(C_CONTENT);
@@ -1611,7 +1621,8 @@ pub unsafe extern "C" fn tama_turn(t: *mut Tama, right: i32) {
 }
 
 /// The pet, read live: out[0] found (1/0), [1] character, [2] stage, [3] hunger 0..6,
-/// [4] happiness 0..20, [5] sick, [6] planet level, [7] RAM address of the settings block.
+/// [4] happiness 0..20, [5] sick (never while the game's sitter is there: tama_sitter), [6] planet
+/// level, [7] RAM address of the settings block.
 #[no_mangle]
 pub unsafe extern "C" fn tama_pet(t: *mut Tama, out: *mut i32) {
     let t = &mut *t;
@@ -1626,14 +1637,25 @@ pub unsafe extern "C" fn tama_pet(t: *mut Tama, out: *mut i32) {
     o[2] = ((r[0x18] >> 2) & 7) as i32;
     o[3] = r[0x1C] as i32;
     o[4] = r[0x1D] as i32;
-    o[5] = r[0x10] as i32;
+    o[5] = if r[0x10] == E_GARDE { 0 } else { r[0x10] as i32 };
     o[6] = (ram[b + niveau] & 15) as i32;
     o[7] = (0x1800_0000 + b) as i32;
 }
 
+/// Whether the game's own sitter, hired in the lab, looks after the pet now (1, else 0). All care
+/// from outside waits meanwhile, by itself.
+#[no_mangle]
+pub unsafe extern "C" fn tama_sitter(t: *mut Tama) -> i32 {
+    let t = &mut *t;
+    let Some((b, p)) = t.trouver_bloc() else { return 0 };
+    let r = &t.m.bus.sram.data[b + p..b + p + 0x11];
+    (r[0x10] == E_GARDE && (r[4] != 0 || r[5] != 0)) as i32
+}
+
 /// Care now, by bits: 1 feeds, 2 plays, 4 cures, 8 cleans (no poop), 16 puts the pet to sleep,
 /// 32 wakes it, 64 cheers it up (a pet whose meters are full and that still cries, sulks or looks
-/// sick on screen looks content again). 1 done, 0 no pet found.
+/// sick on screen looks content again). 1 done, 0 no pet found. While the game's sitter is there
+/// (tama_sitter) only 16 and 32 do anything.
 ///
 /// 16, 32 and 64 act on the field on screen only (nothing happens in space, in the cell or in a
 /// menu) and show the next time the pet goes back to idling: at the next touch of the dial

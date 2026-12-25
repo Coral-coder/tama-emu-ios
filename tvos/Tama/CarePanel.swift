@@ -16,6 +16,8 @@ final class CarePanel: UIView {
 
   private let state = UILabel()
   private let note = UILabel()
+  private let about = UILabel()
+  private let nannyDoes = "She feeds, plays, cures and cleans when it is needed, and tells you what she did."
   private var switches: [(button: UIButton, title: String, on: (CareChoice) -> Bool)] = []
   private var nanny: UIButton?
   private var tick: Timer?
@@ -49,9 +51,10 @@ final class CarePanel: UIView {
     let n = choose("Nanny", { $0.nanny }) { $0.nanny.toggle() }
     nanny = n
     rows.addArrangedSubview(n)
-    let about = text(24)
+    about.font = .systemFont(ofSize: 24)
+    about.numberOfLines = 0
     about.textColor = UIColor.white.withAlphaComponent(0.6)
-    about.text = "She feeds, plays, cures and cleans when it is needed, and tells you what she did."
+    about.text = nannyDoes
     rows.addArrangedSubview(about)
     for (name, bit) in [("Keep fed", Care.feed), ("Keep happy", Care.play), ("Keep healthy", Care.cure), ("Keep clean", Care.clean)] {
       rows.addArrangedSubview(choose(name, { $0.keep & bit != 0 }) { $0.keep ^= bit })
@@ -112,7 +115,8 @@ final class CarePanel: UIView {
   private func press(_ title: String, _ what: UInt32, _ done: String) -> UIButton {
     button(title) { [weak self] in
       guard let self = self else { return }
-      self.note.text = self.look(what) ? done : "No pet in this game yet."
+      let sitter = self.pet()?.sitter ?? false
+      self.note.text = !self.look(what) ? "No pet in this game yet." : sitter && what & (Care.sleep | Care.wake) == 0 ? "The sitter is looking after it." : done
       self.showPet()
     }
   }
@@ -137,7 +141,8 @@ final class CarePanel: UIView {
       state.text = "No pet found in this game yet (it appears once one has hatched)."
       return
     }
-    state.text = "Hunger \(p.hunger) / 6     Happiness \(p.happy) / 20     \(p.sick == 0 ? "Well" : "Sick")\nStage: \(p.stageName) · character \(String(format: "%04X", p.character)) · planet level \(p.level)"
+    state.text = "Hunger \(p.hunger) / 6     Happiness \(p.happy) / 20     \(p.sitter ? "With the sitter" : p.sick == 0 ? "Well" : "Sick")\nStage: \(p.stageName) · character \(String(format: "%04X", p.character)) · planet level \(p.level)"
+    about.text = p.sitter ? "The sitter is here. The nanny and all that is kept up wait until the sitter leaves." : nannyDoes
   }
 }
 

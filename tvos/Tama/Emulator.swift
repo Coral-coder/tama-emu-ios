@@ -118,7 +118,7 @@ final class Emulator: TamaPlayer {
     var o = [Int32](repeating: 0, count: 8)
     tama_pet(t, &o)
     guard o[0] == 1 else { return nil }
-    let p = Pet(character: Int(o[1]), stage: Int(o[2]), hunger: Int(o[3]), happy: Int(o[4]), sick: Int(o[5]), level: Int(o[6]))
+    let p = Pet(character: Int(o[1]), stage: Int(o[2]), hunger: Int(o[3]), happy: Int(o[4]), sick: Int(o[5]), level: Int(o[6]), sitter: tama_sitter(t) == 1)
     return p.exists ? p : nil
   }
 

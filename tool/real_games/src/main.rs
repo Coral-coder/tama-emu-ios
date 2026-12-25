@@ -1,7 +1,7 @@
 // What the Apple TV app asks of a real game (numbers only, for .github/workflows/real-games.yml):
 // how long this machine takes for a second of the console, how short the notes of its melodies
 // are, and what a console that is left alone does when it is woken from its power-save sleep at
-// once.
+// once; and that all care waits while the game's own sitter is there.
 //   real_games <dump> <key hex> <save-out> [seconds left alone]
 use std::ffi::CString;
 use std::time::Instant;
@@ -81,7 +81,81 @@ fn main() {
         let good = slept == 0 && worst < 0.5;
         if !good { println!("NOT AWAKE") }
         println!("save {}", tama_write_save(t));
+        let good = sitter(t, twin, 60 + alone) && good;
         tama_free(t);
+        tama_free(twin);
         if !good { std::process::exit(1) }
     }
+}
+
+/// The game's own sitter (condition 1 in the pet's record): care from outside leaves the pet as it
+/// is, and only then. And the condition is the sitter's in this game too: with a pet, the game
+/// itself ends it when the sitter goes home at 19:00, and not before.
+unsafe fn sitter(t: *mut Tama, twin: *mut Tama, ran: u64) -> bool {
+    let mut o = [0i32; 8];
+    tama_pet(t, o.as_mut_ptr());
+    if o[0] != 1 { println!("SITTER: no settings block"); return false }
+    let pet = o[7] as u32 + place(t, o[7] as u32);
+    let read = |t: *mut Tama| { let mut r = [0u8; 0x40]; tama_mem_read(t, MEM_SRAM, pet, r.as_mut_ptr(), 0x40); r };
+    let write = |t: *mut Tama, r: &[u8]| { tama_mem_write(t, MEM_SRAM, pet, r.as_ptr(), r.len() as u32); };
+    let real = read(t);
+    let there = real[4] != 0 || real[5] != 0;
+    println!("a pet: {there}, stage {}, condition {}", o[2], real[0x10]);
+
+    // hands off, then hands on, with a hungry pet
+    let mut r = real;
+    if !there { r[4] = 1 }
+    (r[0x10], r[0x1C], r[0x1D]) = (1, 1, 3);
+    write(t, &r);
+    tama_care(t, 1 | 2 | 4 | 8 | 64);
+    tama_pet(t, o.as_mut_ptr());
+    let off = read(t) == r && tama_sitter(t) == 1 && o[5] == 0;
+    r[0x10] = 2;
+    write(t, &r);
+    tama_pet(t, o.as_mut_ptr());
+    let ill = o[5] == 2 && tama_sitter(t) == 0;
+    tama_care(t, 1 | 2 | 4 | 8 | 64);
+    let after = read(t);
+    let on = after[0x10] == 0 && after[0x1C] > 1 && after[0x1D] > 3;
+    write(t, &real);
+    println!("with the sitter: left alone {off}; without: sick {ill}, cared for {on}");
+
+    if there {
+        // the clock was set to 14:13:20 with the counter at 0
+        let state = CString::new(format!("{}/sitter-{}.state", std::env::temp_dir().display(), std::process::id())).unwrap();
+        tama_snapshot(t, state.as_ptr());
+        for (what, from) in [("15:00", 15 * 3600), ("18:58", 18 * 3600 + 58 * 60)] {
+            tama_restore(twin, state.as_ptr());
+            tama_stay_awake(twin, 1);
+            let mut one = read(twin);
+            one[0x10] = 1;
+            write(twin, &one[..0x11]);
+            tama_advance(twin, (from as i64 - 51200 - ran as i64).max(0) as u32);
+            let mut end = None;
+            for s in 0..300 {
+                tama_run(twin, tama_cycles_per_second(), 60_000);
+                let c = read(twin)[0x10];
+                if c != 1 { end = Some((s, c)); break }
+            }
+            println!("the sitter from {what} on, 5 minutes: {}", end.map_or("still there".into(), |(s, c)| format!("gone after {s} s, condition {c}")));
+        }
+        std::fs::remove_file(state.to_str().unwrap()).ok();
+    }
+    off && ill && on
+}
+
+/// Where the pet's record is in the block: the place its care writes to.
+unsafe fn place(t: *mut Tama, block: u32) -> u32 {
+    for p in [0x104u32, 0x108, 0x114] {
+        let mut keep = vec![0u8; 4096];
+        tama_mem_read(t, MEM_SRAM, block, keep.as_mut_ptr(), 4096);
+        // a pet with this character: the one that the core reads back is at the right place
+        let mark = [0x34u8, 0x12];
+        tama_mem_write(t, MEM_SRAM, block + p + 4, mark.as_ptr(), 2);
+        let mut o = [0i32; 8];
+        tama_pet(t, o.as_mut_ptr());
+        tama_mem_write(t, MEM_SRAM, block, keep.as_ptr(), 4096);
+        if o[1] == 0x1234 { return p }
+    }
+    0x104
 }

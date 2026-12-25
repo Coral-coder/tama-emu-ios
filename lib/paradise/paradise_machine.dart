@@ -325,7 +325,7 @@ class ParadiseMachine extends ChangeNotifier {
     if (!nanny || nowUs - _nannyUs < 20000000) return;
     _nannyUs = nowUs;
     final p = h.pet();
-    if (p == null || !p.exists) return;
+    if (p == null || !p.exists || p.sitter) return; // the game's own sitter is there
     var bits = ParadiseHandle.careClean;
     final did = <String>[];
     if (p.sick != 0) {
