@@ -75,6 +75,7 @@ do { // the nanny does what the iPhone's does, and says it
   check(Care.nanny(pet(6, 20, 0)) == (8, nil), "tidies up and says nothing"); check(Care.nanny(pet(3, 9, 0)) == (8, nil), "no need yet")
   check(Care.nanny(pet(2, 20, 0)) == (8 | 1 | 64, "The nanny fed it (hunger was 2 of 6)."), "hungry")
   check(Care.nanny(pet(0, 8, 1)) == (8 | 4 | 1 | 2 | 64, "The nanny gave medicine (it was sick), fed it (hunger was 0 of 6), played with it (happiness was 8 of 20)."), "all")
+  var kept = pet(0, 0, 0); kept.sitter = true; check(Care.nanny(kept) == (0, nil), "the game's own sitter is there: hands off")
   check(Care.withCheer(8) == 8 && Care.withCheer(3) == 67 && Care.withCheer(0) == 0, "cheer")
 }
 print(failures == 0 ? "ok, \(passed) checks" : "\(failures) failed"); exit(failures == 0 ? 0 : 1)

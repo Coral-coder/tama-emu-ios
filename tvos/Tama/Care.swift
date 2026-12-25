@@ -8,6 +8,8 @@ struct Pet: Equatable {
   var happy: Int // 0...20
   var sick: Int
   var level: Int
+  /// The game's own sitter, hired in the lab, looks after it now: all other care waits.
+  var sitter = false
   var exists: Bool { character != 0 }
   var stageName: String { ["egg", "baby", "child", "teen", "adult", "senior", "6", "7"][stage & 7] }
 }
@@ -22,6 +24,7 @@ enum Care {
   /// What the nanny does for this pet, looked at every 20 seconds, and what she then says (nil:
   /// she only tidied up).
   static func nanny(_ p: Pet) -> (bits: UInt32, did: String?) {
+    if p.sitter { return (0, nil) }
     var bits = clean
     var did: [String] = []
     if p.sick != 0 {

@@ -232,6 +232,9 @@ final class Console: ObservableObject, SeatPlayer {
     _ = withCore { tama_release($0, pin) }
   }
 
+  /// The game's own sitter looks after the pet now: all other care waits.
+  var sitter: Bool { withCore { tama_sitter($0) } == 1 }
+
   /// Feeds (1), plays (2), cures (4). False: no pet found.
   func care(_ what: UInt32) -> Bool {
     return withCore { tama_care($0, what) } == 1

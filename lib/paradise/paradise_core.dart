@@ -111,6 +111,7 @@ class ParadiseCore {
         _petPlaces = l.lookupFunction<_PlacesN, _PlacesD>('tama_pet_places'),
         _seconds = l.lookupFunction<_SoundsN, _IntD>('tama_seconds'),
         _pet = l.lookupFunction<_PetN, _PetD>('tama_pet'),
+        _sitter = l.lookupFunction<_IntN, _IntD>('tama_sitter'),
         _care = l.lookupFunction<_ClockCareN, _ClockCareD>('tama_care'),
         _autoCare = l.lookupFunction<_PinN, _PinD>('tama_auto_care'),
         _block = l.lookupFunction<_BlockN, _BlockD>('tama_block'),
@@ -171,6 +172,7 @@ class ParadiseCore {
   final _PlacesD _petPlaces;
   final _IntD _seconds;
   final _PetD _pet;
+  final _IntD _sitter;
   final _ClockCareD _care;
   final _PinD _autoCare;
   final _BlockD _block;
@@ -337,7 +339,7 @@ class ParadiseHandle {
     try {
       core._pet(_t, o);
       if (o[0] != 1) return null;
-      return PetState(character: o[1], stage: o[2], hunger: o[3], happy: o[4], sick: o[5], level: o[6], block: o[7]);
+      return PetState(character: o[1], stage: o[2], hunger: o[3], happy: o[4], sick: o[5], level: o[6], block: o[7], sitter: core._sitter(_t) == 1);
     } finally {
       calloc.free(o);
     }
@@ -422,8 +424,11 @@ class ParadiseHandle {
 
 /// The pet as the game keeps it: hunger 0..6, happiness 0..20.
 class PetState {
-  PetState({required this.character, required this.stage, required this.hunger, required this.happy, required this.sick, required this.level, required this.block});
+  PetState({required this.character, required this.stage, required this.hunger, required this.happy, required this.sick, required this.level, required this.block, this.sitter = false});
   final int character, stage, hunger, happy, sick, level, block;
+
+  /// The game's own sitter, hired in the lab, looks after it now: all other care waits.
+  final bool sitter;
   bool get exists => character != 0;
   static const stages = ['egg', 'baby', 'child', 'teen', 'adult', 'senior', '6', '7'];
   String get stageName => stages[stage & 7];
