@@ -940,7 +940,7 @@ class _SavesScreenState extends State<SavesScreen> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(_charName(c, c.pet.pet.id), style: Theme.of(context).textTheme.titleMedium),
-                      Text('Paradise ${editionNames[c.edition] ?? ''} · planet level ${c.pet.pet.level}${c.pet.pet.sick != 0 ? ' · sick' : ''}'),
+                      Text('Paradise ${editionNames[c.edition] ?? ''} · planet level ${c.pet.pet.level}${c.pet.pet.isSick ? ' · sick' : ''}${c.pet.pet.withSitter ? ' · with the sitter' : ''}'),
                       Text('${c.source}${c.edited ? ' · changed here' : ''}', style: const TextStyle(fontSize: 12, color: Colors.white54)),
                     ]),
                   ),

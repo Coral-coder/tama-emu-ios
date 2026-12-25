@@ -192,8 +192,9 @@ class _SaveEditorState extends State<SaveEditor> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Sick'),
-                value: _u8(_pet + 0x10) != 0,
-                onChanged: (v) => _write(_pet + 0x10, [v ? 1 : 0], 'Health'),
+                subtitle: _u8(_pet + 0x10) == 1 ? const Text('The sitter is there') : null,
+                value: _u8(_pet + 0x10) > 1,
+                onChanged: (v) => _write(_pet + 0x10, [v ? 2 : 0], 'Health'),
               ),
               _dropdown('Stage', (_u8(_pet + 0x18) >> 2) & 7, {for (var i = 0; i < stages.length; i++) i: stages[i]},
                   (v) => _write(_pet + 0x18, [(_u8(_pet + 0x18) & ~0x1C) | ((v & 7) << 2)], 'Stage')),

@@ -634,7 +634,7 @@ String petNow(ParaPet pet, List<({String label, int stage, List<PetChar> chars})
       if (c.id == pet.id) cur = c.name;
     }
   }
-  return t('petNow', {'l': pet.level, 'c': cur.isNotEmpty ? cur : pet.id, 'h': pet.hunger, 'j': pet.happy, 's': pet.sick != 0 ? t('petSick') : ''});
+  return t('petNow', {'l': pet.level, 'c': cur.isNotEmpty ? cur : pet.id, 'h': pet.hunger, 'j': pet.happy, 's': pet.isSick ? t('petSick') : ''});
 }
 
 /// What the editor changes: only what differs from the save (btnPetSave, app.js:3441-3445).

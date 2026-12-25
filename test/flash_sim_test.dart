@@ -212,7 +212,7 @@ void _crcFix(Uint8List p) {
 }
 
 /// A settings block as the game keeps it at 0xEFE000 and 0xEFF000.
-Uint8List settingsPage({int id = 2003, int stage = 3, int level = 2, int hunger = 1, int happy = 4, int sick = 1}) {
+Uint8List settingsPage({int id = 2003, int stage = 3, int level = 2, int hunger = 1, int happy = 4, int sick = 2}) {
   final r = Random(7), p = Uint8List(0x1000);
   for (var i = 0x200; i < 0x1000; i++) {
     p[i] = r.nextInt(256);
@@ -283,8 +283,12 @@ void saveFlowTests() {
 
     // the editor: what is in it, then level, character and care
     final o = sf.petOpen(bk.save, 1);
-    expect(o.pet.toJson(), {'level': 2, 'id': 2003, 'stage': 3, 'hunger': 1, 'happy': 4, 'sick': 1});
+    expect(o.pet.toJson(), {'level': 2, 'id': 2003, 'stage': 3, 'hunger': 1, 'happy': 4, 'sick': 2});
     expect(sf.petNow(o.pet, const []), 'In the save: level 2, Tama 2003, hunger 1/6, happiness 4/20, sick.');
+    // 1 in the same byte is the game's sitter, not an illness
+    final sat = ParaPet(level: 2, id: 2003, stage: 3, hunger: 1, happy: 4, sick: 1);
+    expect([sat.withSitter, sat.isSick], [true, false]);
+    expect(sf.petNow(sat, const []), 'In the save: level 2, Tama 2003, hunger 1/6, happiness 4/20.');
     expect(() => sf.petApply(o, sf.petChange(o.pet, level: 2)), throwsA(isA<sf.SaveFlowError>().having((e) => e.message, 'message', 'Nothing changed.')));
     final ch = sf.petChange(o.pet, level: 7, char: sf.PetChar(4011, 5, 'Mametchi', 'Land'), care: true);
     final edited = sf.petApply(o, ch);
