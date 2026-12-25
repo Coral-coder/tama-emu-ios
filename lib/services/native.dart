@@ -69,6 +69,16 @@ class NativeBridge {
     }
   }
 
+  /// What the Home Screen widget shows of the pet (iOS). [picture] is a PNG of the game's screen.
+  static Future<void> widget(Map<String, Object?> pet) async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      await _ch.invokeMethod('widget', pet);
+    } catch (e) {
+      debugPrint('widget: $e');
+    }
+  }
+
   /// Asks once for permission to post notifications (the pet calling while the app is away).
   static Future<void> askToNotify() async {
     try {

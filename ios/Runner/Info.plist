@@ -71,6 +71,8 @@
 		<string>audio</string>
 		<string>bluetooth-central</string>
 	</array>
+	<key>TamaKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)com.lightwave.tama.shared</string>
 	<key>UIStatusBarHidden</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
