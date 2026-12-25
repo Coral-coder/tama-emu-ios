@@ -268,7 +268,7 @@ class _MemoryScreenState extends State<MemoryScreen> with SingleTickerProviderSt
     final pet = h?.pet();
     if (h == null || pet == null) return const [];
     final block = pet.block >= 0x18000000 ? pet.block - 0x18000000 : pet.block;
-    final (rec, level) = h.petPlaces();
+    final (rec, level, _) = h.petPlaces();
     final neon = _mapAreas.length > 1 && _mapAreas[1].$3 == 0xD85000;
     final r = block + rec;
     return [

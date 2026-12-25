@@ -135,11 +135,17 @@ class SaveEditor extends StatefulWidget {
 class _SaveEditorState extends State<SaveEditor> {
   Timer? _tick;
   Uint8List? _b;
-  late final (int, int) _places = widget.m.petPlaces();
+  late final (int, int, int) _places = widget.m.petPlaces();
   String? _note;
 
   int get _pet => _places.$1;
   int get _level => _places.$2;
+
+  /// The game's countdowns to a death by a cold and, four bytes on, by hunger (0: none known).
+  /// A pet made well or fed here has to lose them too, or it dies hours later all the same.
+  void _stopCountdown(int offset) {
+    if (_places.$3 != 0) widget.m.blockWrite(_places.$3 + offset, const [0, 0, 0, 0]);
+  }
 
   static const stages = ['Egg', 'Baby', 'Child', 'Teen', 'Adult', 'Senior'];
 
@@ -188,14 +194,20 @@ class _SaveEditorState extends State<SaveEditor> {
           : ListView(padding: const EdgeInsets.all(16), children: [
               if (_note != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_note!, style: const TextStyle(color: Colors.white60))),
               _section('The pet'),
-              _slider('Hunger', _u8(_pet + 0x1C), 6, (v) => _write(_pet + 0x1C, [v], 'Hunger')),
+              _slider('Hunger', _u8(_pet + 0x1C), 6, (v) {
+                if (v > 0) _stopCountdown(4);
+                _write(_pet + 0x1C, [v], 'Hunger');
+              }),
               _slider('Happiness', _u8(_pet + 0x1D), 20, (v) => _write(_pet + 0x1D, [v], 'Happiness')),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Sick'),
                 subtitle: _u8(_pet + 0x10) == 1 ? const Text('The sitter is there') : null,
                 value: _u8(_pet + 0x10) > 1,
-                onChanged: (v) => _write(_pet + 0x10, [v ? 2 : 0], 'Health'),
+                onChanged: (v) {
+                  if (!v) _stopCountdown(0);
+                  _write(_pet + 0x10, [v ? 2 : 0], 'Health');
+                },
               ),
               _dropdown('Stage', (_u8(_pet + 0x18) >> 2) & 7, {for (var i = 0; i < stages.length; i++) i: stages[i]},
                   (v) => _write(_pet + 0x18, [(_u8(_pet + 0x18) & ~0x1C) | ((v & 7) << 2)], 'Stage')),
