@@ -30,7 +30,14 @@ f = 'assets/roms/index.json'
 e = [e for e in (json.load(open(f)) if os.path.exists(f) else []) if e['id'] == sys.argv[1]]
 print((e[0].get('key') if e else None) or '5AAF34FB')" "$id")
   echo "== $id"
-  if [ "$alone" = awake ]; then tool/real_games/target/release/awake "$d" "$key" "$work"; continue; fi
+  if [ "$alone" = awake ]; then
+    case $id in
+      *water|*land|*sky) w="18001BFE:2 18001BF4:2 18005F94:4 1801EDF7:1 1801EDF5:1" ;;
+      *jade*) w="18001BFE:2 18001BF4:2 18005F54:4 1801EDFF:1 1801EDFD:1" ;;
+      *) w="18001CBE:2 18001CB4:2 18006018:4 1801EED7:1 1801EED5:1" ;;
+    esac
+    tool/real_games/target/release/awake "$d" "$key" "$work" $w; continue
+  fi
   tool/real_games/target/release/real_games "$d" "$key" "$work/save" "$alone"
   # how much a save weighs, packed as it is and packed against its ROM
   [ -s "$work/save" ] && python3 - "$d" "$work/save" <<'PY'

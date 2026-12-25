@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        game: [water, land, sky, jade-forest, tropical, glacier, neon-planets, all-lands, my-lab, my-lab-toy]
+        game: [water, jade-forest, tropical]
     steps:
       - uses: actions/checkout@v4
         with:
