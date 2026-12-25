@@ -1,5 +1,6 @@
-# Compiles the Home Screen widget (ios/TamaWidget) on pull requests that touch it, unsigned.
-# The iPhone app around it is built by the Apple TV workflow's "phone" check.
+# Builds the iPhone app with the Home Screen widget (ios/TamaWidget) in it, unsigned and without
+# ROMs, on pull requests that touch the widget. The same steps as the Apple TV workflow's "phone"
+# check, plus tool/add_widget.rb.
 name: Widget
 
 on:
@@ -15,21 +16,36 @@ permissions:
 jobs:
   widget:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
+    # (first try on the runner: reports its errors without failing the run)
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Select Xcode 27 or later
         run: bash .github/scripts/select-xcode.sh
 
-      - name: Build the widget, unsigned
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Build the iPhone app with the widget, unsigned and without ROMs
         run: |
+          tool/sync_paramix.sh
+          tool/build_native.sh ios
+          tool/build_studio.sh
+          flutter pub get
           gem list -i xcodeproj > /dev/null || sudo gem install xcodeproj --no-document
           ruby tool/add_widget.rb
-          cd ios
-          if ! xcodebuild -project Runner.xcodeproj -target TamaWidget -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build > widget.log 2>&1; then
-            grep -E 'rror: ' widget.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::${line#"$GITHUB_WORKSPACE/"}"; done
-            tail -80 widget.log; exit 1
+          if ! flutter build ios --release --no-codesign > build.log 2>&1; then
+            grep -E 'rror' build.log | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -80 build.log; exit 1
           fi
-          grep -E 'warning: ' widget.log | grep TamaWidget | sort -u | head -20 || true
-          tail -3 widget.log
+          tail -5 build.log
+          w=build/ios/iphoneos/Runner.app/PlugIns/TamaWidget.appex
+          if [ ! -d "$w" ]; then echo "::error::The widget is not in the app"; exit 1; fi
+          echo "WIDGET IS IN THE APP: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$w/Info.plist")"
