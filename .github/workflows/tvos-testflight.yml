@@ -96,6 +96,13 @@ jobs:
         run: |
           cd tvos
           if [ -d build/checks.xcresult ]; then xcrun xcresulttool export attachments --path build/checks.xcresult --output-path build/pictures || true; fi
+          # small copies in the log, readable without the download
+          for f in build/pictures/*.png; do
+            [ -f "$f" ] || continue
+            sips -Z 640 -s format jpeg -s formatOptions 50 "$f" --out "$RUNNER_TEMP/small.jpg" > /dev/null
+            echo "PICTURE $(basename "$f") $(base64 < "$RUNNER_TEMP/small.jpg" | tr -d '\n')"
+          done
+          python3 -c "import json; [print('NAME', a['exportedFileName'], a.get('suggestedHumanReadableName')) for t in json.load(open('build/pictures/manifest.json')) for a in t['attachments']]" || true
 
       - uses: actions/upload-artifact@v4
         if: always()

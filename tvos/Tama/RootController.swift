@@ -14,6 +14,7 @@ final class RootController: UIViewController {
   private lazy var server = PhoneServer(store.pairing())
   private let dial = DialTracker()
   private var page: UIView?
+  private var first: UIView? // the game at the top of the list
   private var shown = ""
   private let game = GameView()
   private var closing = 0
@@ -77,6 +78,7 @@ final class RootController: UIViewController {
     guard what != shown else { return }
     shown = what
     let new: UIView
+    first = nil
     switch session.stage {
     case .playing:
       game.picture = nil
@@ -98,6 +100,7 @@ final class RootController: UIViewController {
         b.widthAnchor.constraint(equalToConstant: 760).isActive = true
         return b
       }
+      first = rows.first
       if let n = session.note { rows.insert(label(n, 34), at: 0) }
       let list = stack(rows)
       let scroll = UIScrollView()
@@ -146,11 +149,13 @@ final class RootController: UIViewController {
         new.topAnchor.constraint(equalTo: view.topAnchor), new.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       ])
     }
+    // laid out first: a view without a size cannot take the focus
+    view.layoutIfNeeded()
     setNeedsFocusUpdate()
     updateFocusIfNeeded()
   }
 
-  override var preferredFocusEnvironments: [UIFocusEnvironment] { page.map { [$0] } ?? [] }
+  override var preferredFocusEnvironments: [UIFocusEnvironment] { [first, page].compactMap { $0 } }
 
   private func label(_ s: String, _ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UILabel {
     let l = UILabel()

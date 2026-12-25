@@ -72,6 +72,7 @@ final class HandOverChecks: XCTestCase {
     keep("4 games")
     XCTAssertEqual(app.state, .runningForeground)
     XCTAssertTrue(app.buttons["Check"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Check"].hasFocus, app.debugDescription)
 
     // chosen again: the ROM is still here
     push(.select)
