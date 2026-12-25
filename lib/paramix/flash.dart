@@ -292,6 +292,18 @@ Future<void> loadApp(FlashLink link, Uint8List img, void Function(int done, int 
 
 const int rescueOff = 0xFF0000, rescueTab = 0xFFE000, rescueCode = 0xE000, batPicOff = 0xFFF000;
 
+/// The load table says the startup code is scrambled, yet its sum (made over the clear code)
+/// matches the bytes as they are: the code is in clear. The toy would "unscramble" it into nonsense
+/// and not start. The app's "with my save" files were made like this until the export was fixed.
+bool startCodeInClear(Uint8List img) {
+  if (img.length < sector || asciiAt(img, 0, 8) != 'SONIXDEV' || u32(img, 0x08) & 1 == 0) return false;
+  final at = u32(img, 0x10) - 0x60000000, n = u32(img, 0x14);
+  if (at < 0 || n <= 0 || at + n > img.length) return false;
+  return crc32(img, at, n) == u32(img, 0x24);
+}
+
+const String startCodeMessage = 'This file\'s startup code is not scrambled, so the toy would not start. Make the file again, then write that one.';
+
 Uint8List? rescueBlock(Uint8List app, Uint8List hdr, Uint8List? pic) {
   if (app.length > rescueCode || hdr.length < sector || asciiAt(hdr, 0, 8) != 'SONIXDEV') return null;
   final b = Uint8List(block64)..fillRange(0, block64, 0xFF);
@@ -675,6 +687,7 @@ class Paradise {
   Future<WriteResult> write(Uint8List img, {required bool onlyChanged, required bool keepSaves, Uint8List? rescueApp, Progress? progress}) async {
     if (img.length != flashSize) throw FlashError('size', 'the image must be exactly 16 MB');
     if (asciiAt(img, 0, 8) != 'SONIXDEV') throw FlashError('notParadise', 'not a Paradise image (SONIXDEV missing)');
+    if (startCodeInClear(img)) throw FlashError('clearCode', startCodeMessage);
     ready();
     var image = img;
     final notes = <String>[];

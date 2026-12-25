@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../emu/rom_info.dart';
 import '../paramix/compose.dart';
+import '../paramix/nanny.dart';
 import '../paramix/core_more.dart' as core;
 import '../paramix/feld.dart' as feld;
 import '../services/app_state.dart';
@@ -54,7 +55,7 @@ class _NamesScreenState extends State<NamesScreen> {
 
   Future<ComposeAssets> _assets() async {
     Future<Uint8List> f(String n) async => (await rootBundle.load('assets/paramix/$n')).buffer.asUint8List();
-    return ComposeAssets(feld: await f('feld.bin'), feldS: await f('feld_s.bin'), stubFeld: await f('stub_feld_tpl.bin'), stubEmu: await f('stub_tpl.bin'), six: await f('six.bin'), nanny: await f('nanny_tropical.bin'), feldNanny: await f('feld_nanny.bin'));
+    return ComposeAssets(feld: await f('feld.bin'), feldS: await f('feld_s.bin'), stubFeld: await f('stub_feld_tpl.bin'), stubEmu: await f('stub_tpl.bin'), six: await f('six.bin'), nanny: {for (final n in nannyAssets) n: await f(n)}, feldNanny: await f('feld_nanny.bin'));
   }
 
   Future<void> _choose() async {

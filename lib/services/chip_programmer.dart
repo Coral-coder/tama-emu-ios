@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../paramix/bytes.dart';
+import '../paramix/flash.dart' show startCodeInClear, startCodeMessage;
 import 'serial/transport.dart';
 
 /// The app's side of the bridge's chip programmer (tool/esp32-bridge/chipprog.h): the toy's
@@ -134,6 +135,7 @@ class ChipProgrammer {
   /// Returns the number of sectors written.
   Future<int> write(Uint8List img, void Function(String phase, double) progress, {bool Function()? cancelled}) async {
     if (img.length != 0x1000000) throw 'The image must be 16 MB.';
+    if (startCodeInClear(img)) throw startCodeMessage;
     final blocks = <int>[];
     for (var a = 0; a < img.length; a += 0x10000) {
       if (await crc(a, 0x10000) != crc32(img, a, 0x10000)) blocks.add(a);
