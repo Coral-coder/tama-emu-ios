@@ -48,6 +48,9 @@ uint64_t tama_waits_skipped(const Tama *t);
 int32_t tama_wake(Tama *t);
 /// One step of the dial (right 1, left 0), queued and played in console time.
 void tama_turn(Tama *t, int32_t right);
+/// The pet, read live: out[0] found (1/0), [1] character, [2] stage, [3] hunger 0..6,
+/// [4] happiness 0..20, [5] sick, [6] planet level, [7] address of the settings block.
+void tama_pet(Tama *t, int32_t *out);
 /// Care kept up by itself every 10 s of game time: 1 feed, 2 play, 4 cure, 8 clean (no poop),
 /// 64 cheer up (0 off). Sleep and wake (16, 32) are not repeated.
 void tama_auto_care(Tama *t, uint32_t what);

@@ -10,6 +10,18 @@ final class Emulator: TamaPlayer {
   var onPicture: ((CGImage) -> Void)?
   var onSaved: (() -> Void)?
   var onStopped: (() -> Void)?
+  /// The nanny did something: what she says.
+  var onNanny: ((String) -> Void)?
+  /// How the game's pet is looked after by itself.
+  var care = CareChoice() {
+    didSet {
+      core.lock()
+      nanny = care.nanny
+      if let t = t { tama_auto_care(t, Care.withCheer(care.keep)) }
+      core.unlock()
+    }
+  }
+  private var nanny = false // under the lock
 
   private var t: OpaquePointer?
   // every call into the core goes through this lock
@@ -51,14 +63,14 @@ final class Emulator: TamaPlayer {
     width = Int(size[0])
     height = Int(size[1])
     if tama_sync_clock(t, Emulator.localSeconds()) > 0 { tama_auto_date(t, 180) }
-    // a pet kept fed, happy or healthy also stops looking sad (as on the iPhone)
-    tama_auto_care(t, s.care & 7 != 0 ? s.care | 64 : s.care)
+    tama_auto_care(t, Care.withCheer(care.keep))
     core.lock()
     self.t = t
     core.unlock()
     run += 1
     looping = true
     asleep = false
+    tone.begin()
     let done = DispatchSemaphore(value: 0)
     ended = done
     let mine = run
@@ -98,10 +110,35 @@ final class Emulator: TamaPlayer {
     keys { t in for _ in 0..<min(abs(clicks), 8) { tama_turn(t, clicks > 0 ? 1 : 0) } }
   }
 
-  private func keys(_ f: (OpaquePointer) -> Void) {
+  /// The pet as it is now, nil when none has hatched.
+  func pet() -> Pet? { withCore { Emulator.pet($0) } ?? nil }
+
+  private static func pet(_ t: OpaquePointer) -> Pet? {
+    var o = [Int32](repeating: 0, count: 8)
+    tama_pet(t, &o)
+    guard o[0] == 1 else { return nil }
+    let p = Pet(character: Int(o[1]), stage: Int(o[2]), hunger: Int(o[3]), happy: Int(o[4]), sick: Int(o[5]), level: Int(o[6]))
+    return p.exists ? p : nil
+  }
+
+  /// Care now, by the bits of [Care]. False: no pet yet.
+  func look(after what: UInt32) -> Bool {
+    let bits = Care.withCheer(what)
+    let done = withCore { tama_care($0, bits) == 1 } ?? false
+    // the new pose shows when the pet next idles: one step of the dial brings that on
+    if done, bits & (Care.sleep | Care.wake | Care.cheer) != 0 { turn(1) }
+    return done
+  }
+
+  @discardableResult
+  private func withCore<R>(_ f: (OpaquePointer) -> R) -> R? {
     core.lock()
-    if let t = t { f(t) }
-    core.unlock()
+    defer { core.unlock() }
+    return t.map(f)
+  }
+
+  private func keys(_ f: (OpaquePointer) -> Void) {
+    withCore(f)
     if asleep { wake.signal() } // a key cuts the sleeping console's pause short
   }
 
@@ -112,7 +149,7 @@ final class Emulator: TamaPlayer {
     var due = 0.0 // cycles to run
     var owed = 0.0 // seconds the clock still has to skip
     var lastSave = last
-    var offset: Double? // this device's clock minus the console's, in seconds
+    var lastNanny = last
     while looping {
       core.lock()
       guard let t = t else {
@@ -140,13 +177,10 @@ final class Emulator: TamaPlayer {
       }
       if due >= 1 { due -= Double(tama_run(t, UInt64(due), 12)) }
       let changed = tama_screen_full(t, fb, 160 * 128) == 1
-      // the melody: each change of the note is stamped with the console's clock, which is tied to
-      // this device's by a line that follows slowly; it plays a little later, but evenly
+      // the melody: each change of the note is stamped with the console's clock
       let n = Int(tama_note_events(t, noteAt, noteHz, 64))
-      let off = now - Double(tama_clock(t)) / cps
-      if let o = offset, abs(off - o) < 0.25 { offset = o + (off - o) * 0.05 } else { offset = off }
-      var notes: [(at: Double, hz: Double)] = []
-      for i in 0..<n { notes.append((Double(noteAt[i]) / cps + offset! + 0.09, Double(noteHz[i]))) }
+      let notes = (0..<n).map { (at: Double(noteAt[$0]) / cps, hz: Double(noteHz[$0])) }
+      let clock = Double(tama_clock(t)) / cps
       asleep = tama_idle_seconds(t) > 0
       let stopped = tama_running(t) == 0
       var wrote = false
@@ -154,9 +188,19 @@ final class Emulator: TamaPlayer {
         lastSave = now
         wrote = tama_write_save(t) == 1
       }
+      var did: String?
+      if nanny, now - lastNanny > 20 {
+        lastNanny = now
+        if let p = Emulator.pet(t) {
+          let n = Care.nanny(p)
+          tama_care(t, n.bits)
+          did = n.did
+        }
+      }
       core.unlock()
 
-      if !notes.isEmpty { tone.play(notes) }
+      if let did = did { DispatchQueue.main.async { [weak self] in if self?.run == mine { self?.onNanny?(did) } } }
+      tone.play(notes, until: clock)
       if changed, let im = picture() {
         DispatchQueue.main.async { [weak self] in if self?.run == mine { self?.onPicture?(im) } }
       }
@@ -185,17 +229,11 @@ final class Emulator: TamaPlayer {
   }
 }
 
-/// The toy's buzzer: a square wave whose changes are made at their very sample.
+/// The toy's buzzer: the melody through the TV's speakers.
 final class Tone {
   private let engine = AVAudioEngine()
   private var source: AVAudioSourceNode?
-  private let lock = NSLock()
-  private var queue: [(at: Double, hz: Double)] = []
-  private var hz = 0.0
-  private var level: Float = 0
-  private var phase = 0.0
-  private var rate = 48000.0
-  private let volume: Float = 0.35
+  private let melody = Melody()
 
   init() {
     NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
@@ -203,27 +241,22 @@ final class Tone {
     }
   }
 
-  /// Changes of the note to come: when (on the system's uptime clock) and to what (0: silence).
-  func play(_ notes: [(at: Double, hz: Double)]) {
-    lock.lock()
-    queue.append(contentsOf: notes)
-    if queue.count > 128 { queue.removeFirst(queue.count - 128) }
-    lock.unlock()
-    if !engine.isRunning { DispatchQueue.main.async { [weak self] in self?.begin() } }
+  /// Changes of the note (when, on the console's clock in seconds, and to what; 0: silence), and
+  /// how far the console has run.
+  func play(_ notes: [(at: Double, hz: Double)], until: Double) {
+    melody.add(notes, until: until)
+    if !notes.isEmpty, !engine.isRunning { DispatchQueue.main.async { [weak self] in self?.begin() } }
   }
 
-  func silence() {
-    lock.lock()
-    queue.removeAll()
-    hz = 0
-    lock.unlock()
-  }
+  func silence() { melody.silence() }
 
-  private func begin() {
+  /// Runs from the start of the game on, so the first melody is heard whole.
+  func begin() {
     guard !engine.isRunning else { return }
     do {
       let s = AVAudioSession.sharedInstance()
       try s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+      try? s.setPreferredIOBufferDuration(0.01)
       try s.setActive(true)
       if source == nil { attach() }
       engine.prepare()
@@ -235,37 +268,12 @@ final class Tone {
 
   private func attach() {
     let out = engine.outputNode.outputFormat(forBus: 0)
-    rate = out.sampleRate > 8000 ? out.sampleRate : 48000
+    let rate = out.sampleRate > 8000 ? out.sampleRate : 48000
     guard let mono = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return }
-    let node = AVAudioSourceNode(format: mono) { [weak self] _, _, count, list -> OSStatus in
-      guard let self = self else { return noErr }
-      let t0 = ProcessInfo.processInfo.systemUptime
-      let frames = Int(count)
-      self.lock.lock()
-      var due: [(frame: Int, hz: Double)] = []
-      while let e = self.queue.first, e.at < t0 + Double(frames) / self.rate {
-        due.append((max(0, Int((e.at - t0) * self.rate)), e.hz))
-        self.queue.removeFirst()
-      }
-      var f = self.hz
-      if let l = due.last { self.hz = l.hz }
-      self.lock.unlock()
-      var next = 0
+    let node = AVAudioSourceNode(format: mono) { [melody] silent, _, count, list -> OSStatus in
       let buffers = UnsafeMutableAudioBufferListPointer(list)
-      for i in 0..<frames {
-        while next < due.count, due[next].frame <= i {
-          f = due[next].hz
-          next += 1
-        }
-        let on = f > 20
-        self.level += ((on ? self.volume : 0) - self.level) * 0.01 // a short ramp, so it does not click
-        if on {
-          self.phase += f / self.rate
-          if self.phase >= 1 { self.phase -= 1 }
-        }
-        let v: Float = (self.phase < 0.5 ? 1 : -1) * self.level * 0.5
-        for b in buffers { b.mData?.assumingMemoryBound(to: Float.self)[i] = v }
-      }
+      guard let first = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+      silent.pointee = ObjCBool(melody.render(first, Int(count), rate: rate))
       return noErr
     }
     engine.attach(node)

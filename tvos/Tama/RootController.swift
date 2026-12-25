@@ -6,17 +6,20 @@ import UIKit
 ///
 /// The remote in the game: the pad's left edge, middle and right edge are A, B and C; a finger
 /// going round the pad turns the dial (its upper and lower edge turn it one click); Play/Pause
-/// pushes the dial in; Back gives the Tama back and shows the games.
+/// pushes the dial in; a swipe straight down opens the care (the nanny); Back gives the Tama back
+/// and shows the games.
 final class RootController: UIViewController {
   private let store = TamaStore()
   private let emulator = Emulator()
   private lazy var session = TamaSession(store: store, player: emulator)
   private lazy var server = PhoneServer(store.pairing())
-  private let dial = DialTracker()
+  private let pad = PadTracker()
   private var page: UIView?
   private var first: UIView? // the game at the top of the list
   private var shown = ""
   private let game = GameView()
+  private var care: CarePanel?
+  private let saying = Saying()
   private var closing = 0
 
   override func viewDidLoad() {
@@ -25,6 +28,7 @@ final class RootController: UIViewController {
     session.onChange = { [weak self] in self?.show() }
     emulator.onPicture = { [weak self] im in self?.game.picture = im }
     emulator.onSaved = { [weak self] in self?.session.saved() }
+    emulator.onNanny = { [weak self] did in self?.saying.say(did) }
     emulator.onStopped = { [weak self] in self?.session.broke("The console stopped.") }
     server.onReady = { [weak self] in self?.show() }
     server.onConnected = { [weak self] send in self?.session.phoneConnected(send) }
@@ -83,6 +87,10 @@ final class RootController: UIViewController {
 
   private func show() {
     guard isViewLoaded else { return }
+    if !inGame {
+      closeCare()
+      saying.quiet()
+    }
     let what: String
     switch session.stage {
     case .playing(let id): what = "play " + id
@@ -95,9 +103,10 @@ final class RootController: UIViewController {
     let new: UIView
     first = nil
     switch session.stage {
-    case .playing:
+    case .playing(let id):
       game.picture = nil
       new = game
+      if let s = store.stay(id) { emulator.care = store.care(id, phone: s.care) }
     case .fetching(let name):
       let v = stack([label(name, 64, .bold), label(session.note ?? "On its way from your iPhone", 34)])
       if session.note == nil {
@@ -164,13 +173,25 @@ final class RootController: UIViewController {
         new.topAnchor.constraint(equalTo: view.topAnchor), new.bottomAnchor.constraint(equalTo: view.bottomAnchor),
       ])
     }
+    saying.removeFromSuperview()
+    saying.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(saying)
+    NSLayoutConstraint.activate([
+      saying.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      saying.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+      saying.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor),
+    ])
     // laid out first: a view without a size cannot take the focus
     view.layoutIfNeeded()
     setNeedsFocusUpdate()
     updateFocusIfNeeded()
+    #if DEBUG
+      // the checks have a remote without a pad to swipe on
+      if inGame, UserDefaults.standard.bool(forKey: "care") { openCare() }
+    #endif
   }
 
-  override var preferredFocusEnvironments: [UIFocusEnvironment] { [first, page].compactMap { $0 } }
+  override var preferredFocusEnvironments: [UIFocusEnvironment] { ([care, first, page] as [UIView?]).compactMap { $0 } }
 
   private func label(_ s: String, _ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UILabel {
     let l = UILabel()
@@ -210,6 +231,38 @@ final class RootController: UIViewController {
     }
   }
 
+  // ---- the care ----
+
+  private func openCare() {
+    guard care == nil, case .playing(let id) = session.stage else { return }
+    emulator.releaseAll()
+    mine.removeAll()
+    let phone = store.stay(id)?.care ?? 0
+    let p = CarePanel(choice: emulator.care, pet: { [emulator] in emulator.pet() }, look: { [emulator] in emulator.look(after: $0) }) { [weak self] c in
+      var c = c
+      c.phone = phone
+      self?.emulator.care = c
+      self?.store.setCare(id, c)
+    }
+    care = p
+    game.covered = true
+    p.frame = view.bounds
+    p.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(p)
+    view.layoutIfNeeded()
+    setNeedsFocusUpdate()
+    updateFocusIfNeeded()
+  }
+
+  private func closeCare() {
+    guard let p = care else { return }
+    care = nil
+    game.covered = false
+    p.removeFromSuperview()
+    setNeedsFocusUpdate()
+    updateFocusIfNeeded()
+  }
+
   // ---- the remote ----
 
   private var inGame: Bool {
@@ -231,8 +284,12 @@ final class RootController: UIViewController {
 
   override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
     var others = presses
+    pad.pressed()
     for p in presses {
-      if inGame {
+      if care != nil {
+        // the panel's buttons have the presses; Back closes it
+        if p.type != .menu { continue }
+      } else if inGame {
         if let pin = RootController.keys[p.type] {
           emulator.press(pin)
         } else if p.type == .upArrow {
@@ -267,18 +324,19 @@ final class RootController: UIViewController {
       mine.remove(p)
       others.remove(p)
       if let pin = RootController.keys[p.type] { emulator.release(pin) }
-      if p.type == .menu, back { session.leave() }
+      if p.type == .menu, back { if care != nil { closeCare() } else { session.leave() } }
     }
     return others
   }
 
   private func follow(_ c: GCController) {
-    guard let pad = c.microGamepad else { return }
-    pad.reportsAbsoluteDpadValues = true
-    pad.dpad.valueChangedHandler = { [weak self] _, x, y in
+    guard let remote = c.microGamepad else { return }
+    remote.reportsAbsoluteDpadValues = true
+    remote.dpad.valueChangedHandler = { [weak self] _, x, y in
       guard let self = self else { return }
-      let clicks = self.dial.move(x, y)
-      if self.inGame { self.emulator.turn(clicks) }
+      let m = self.pad.move(x, y, at: ProcessInfo.processInfo.systemUptime)
+      guard self.inGame, self.care == nil else { return }
+      if m.swipedDown { self.openCare() } else { self.emulator.turn(m.clicks) }
     }
   }
 }
@@ -297,7 +355,10 @@ final class GameView: UIView {
 
   required init?(coder: NSCoder) { nil }
 
-  override var canBecomeFocused: Bool { true }
+  /// The care is open over it.
+  var covered = false
+
+  override var canBecomeFocused: Bool { !covered }
 
   var picture: CGImage? {
     didSet {

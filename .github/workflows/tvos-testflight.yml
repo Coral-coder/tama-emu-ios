@@ -53,7 +53,7 @@ jobs:
 
       - name: Hand-over checks
         run: |
-          swiftc -o "$RUNNER_TEMP/check" ios/Shared/TvWire.swift tvos/Tama/TamaStore.swift tvos/Tama/TamaSession.swift tvos/Tama/DialTracker.swift tvos/check/main.swift
+          swiftc -o "$RUNNER_TEMP/check" ios/Shared/TvWire.swift tvos/Tama/TamaStore.swift tvos/Tama/TamaSession.swift tvos/Tama/PadTracker.swift tvos/Tama/Care.swift tvos/check/main.swift
           "$RUNNER_TEMP/check"
 
       - name: Build for the simulator

@@ -86,6 +86,20 @@ final class TamaStore {
     try? FileManager.default.removeItem(at: saveFile(id))
   }
 
+  // ---- how it is looked after ----
+
+  /// The choices made here for this game; the iPhone's ([phone]) until there are any, and again
+  /// once it chose anew.
+  func care(_ id: String, phone: UInt32) -> CareChoice {
+    let c = defaults.data(forKey: "care." + id).flatMap { try? JSONDecoder().decode(CareChoice.self, from: $0) }
+    if let c = c, c.phone == phone { return c }
+    return CareChoice(nanny: c?.nanny ?? false, keep: phone, phone: phone)
+  }
+
+  func setCare(_ id: String, _ c: CareChoice) {
+    if let j = try? JSONEncoder().encode(c) { defaults.set(j, forKey: "care." + id) }
+  }
+
   // ---- ROMs ----
 
   /// Which ROM of this game is here, nil when there is none (or its file was cleared).
