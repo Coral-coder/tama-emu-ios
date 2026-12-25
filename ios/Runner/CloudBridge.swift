@@ -14,6 +14,7 @@ final class CloudBridge: NSObject {
   /// Games being opened: whom they are waited for, and what goes on then.
   private var waiting: [String: (CloudTama.Before, () -> Void)] = [:]
   private var told = false
+  private var listening = false // the app takes saves for its backups
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "tama/cloud", binaryMessenger: messenger)
@@ -54,6 +55,7 @@ final class CloudBridge: NSObject {
   }
 
   private func collect() {
+    guard listening else { return }
     for (a, d) in cloud.collectAside() {
       channel.invokeMethod("aside", arguments: ["id": a.id, "from": a.from, "save": FlutterStandardTypedData(bytes: d)])
     }
@@ -76,6 +78,7 @@ final class CloudBridge: NSObject {
     let file = URL(fileURLWithPath: a["path"] as? String ?? "/")
     switch call.method {
     case "start":
+      listening = true
       collect()
       result(nil)
     case "onScreen":

@@ -37,8 +37,8 @@ import UserNotifications
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TamaNative") else { return }
     usb = UsbDriverBridge(messenger: registrar.messenger())
-    watch = WatchBridge(messenger: registrar.messenger())
     cloud = CloudBridge(messenger: registrar.messenger())
+    watch = WatchBridge(messenger: registrar.messenger())
     tv = TvBridge(messenger: registrar.messenger())
     let channel = FlutterMethodChannel(name: "tama/native", binaryMessenger: registrar.messenger())
     self.channel = channel
