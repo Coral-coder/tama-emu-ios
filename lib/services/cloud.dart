@@ -123,9 +123,9 @@ class OneTama {
         _away = {for (final e in st.entries) if (!_opening.contains(e.key)) e.key: e.value};
         // left elsewhere: it lives on here
         for (final id in _was.keys.toList()) {
-          if (_away.containsKey(id)) continue;
+          if (_away.containsKey(id) || !(app.inFront || app.livesOn)) continue;
           final shown = _was.remove(id)!;
-          if (app.inFront || app.livesOn) await app.play(id, show: shown && app.shown == null);
+          await app.play(id, show: shown && app.shown == null);
         }
       });
 
@@ -160,7 +160,7 @@ class CloudLink implements OneTamaApp {
   bool onScreen = true;
 
   bool lent(String id) => _one?.lent(id) ?? false;
-  bool get any => _one?.any ?? false;
+  bool get any => (_one?.any ?? false) && _app.backgroundRun;
   void wants(String id) => _one?.wants(id);
 
   /// Null when the game is here (see [OneTama.open]).

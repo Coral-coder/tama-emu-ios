@@ -75,7 +75,8 @@ final class WatchLibrary: SeatFiles {
       try FileManager.default.moveItem(at: file, to: new)
       try? FileManager.default.removeItem(at: revFile(id))
       // (a running game has read its ROM whole)
-      _ = try FileManager.default.replaceItemAt(dumpFile(id), withItemAt: new)
+      try? FileManager.default.removeItem(at: dumpFile(id))
+      try FileManager.default.moveItem(at: new, to: dumpFile(id))
       if let r = m["rev"] as? String { try Data(r.utf8).write(to: revFile(id), options: .atomic) }
     } catch {
       NSLog("WatchLibrary: \(error)")

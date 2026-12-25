@@ -48,7 +48,14 @@ final class OneSeat: ObservableObject {
   func appear() {
     if active { return }
     active = true
-    if case .playing = seat.stage { Console.shared.resume() } else { seat.appear() }
+    seat.cloud.look()
+    seat.changed() // it may be on another device by now
+    if case .playing = seat.stage {
+      seat.rested()
+      Console.shared.resume()
+    } else {
+      seat.appear()
+    }
   }
 
   /// The wrist went down: the game rests, its save is out.

@@ -142,6 +142,11 @@ do { // the phone does not answer (its power went): the TV goes on after a while
 do { // the phone never answers again: not waited for twice
   let (_, c, ph, tv, _, go) = world(); ph.open(); ph.play(2); go(); ph.box.online = false; tv.seat.appear(); c.pass(11); tv.plays(5); tv.seat.disappear(); tv.seat.appear(); check(tv.seat.stage == .playing("neon") && tv.starts == [2, 5], "\(tv.seat.stage) \(tv.starts)")
 }
+do { // while the ROM is not there the Tama stays on the phone, also when it is opened there meanwhile
+  let (_, _, ph, tv, _, go) = world(); tv.roms = [:]; ph.open(); ph.play(2); go(); tv.seat.appear(); go(); check(tv.seat.stage == .rom("Neon") && ph.tama.taken("neon") == nil, "\(tv.seat.stage)"); ph.tama.place("neon", .behind); go(); ph.open(); ph.play(3); go(); check(tv.seat.stage == .rom("Neon") && tv.wanted == "neon", "still waits \(tv.seat.stage)")
+  tv.roms["neon"] = "r1"; tv.seat.romCame("neon"); check(tv.seat.stage == .coming("Neon", "phone") && tv.wanted == nil, "\(tv.seat.stage)"); go(); go(); check(ph.tama.taken("neon") == "Apple TV", "asked"); ph.play(4); ph.tama.place("neon", .left); go(); check(tv.starts == [4], "\(tv.starts)")
+  tv.roms = [:]; tv.seat.leave(); tv.seat.open("neon"); check(tv.seat.stage == .rom("Neon"), "cleared"); tv.seat.leave(); check(tv.seat.stage == .games && tv.wanted == nil && tv.tama.holder("neon")?.on == .left, "given up")
+}
 do { // no ROM yet: it is asked for once; no internet later: plays on from here
   let (_, _, ph, tv, _, go) = world(); tv.roms = [:]; ph.open(); ph.play(2); ph.tama.place("neon", .left); tv.seat.appear(); go(); check(tv.seat.stage == .rom("Neon") && tv.wanted == "neon", "\(tv.seat.stage)"); tv.roms["neon"] = "r1"; tv.seat.romCame("neon"); check(tv.seat.stage == .playing("neon"), "then plays"); check(tv.wanted == nil, "done")
   tv.box.online = false; tv.plays(3); tv.seat.leave(); check(tv.seat.stage == .games, "list"); tv.seat.open("neon"); check(tv.starts == [2, 3], "offline \(tv.starts)")

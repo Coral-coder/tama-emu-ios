@@ -151,6 +151,28 @@ def ensure_platforms(args) -> int:
     return 1 if failed else 0
 
 
+def ensure_icloud(args) -> int:
+    """Make sure the iCloud capability is on for the bundle IDs. Never switches anything off."""
+    token = make_token()
+    for bundle_id in args.bundle_ids.split(","):
+        found = call("GET", "/bundleIds?filter[identifier]={}&limit=200".format(bundle_id), token).get("data", [])
+        found = [b for b in found if b["attributes"]["identifier"] == bundle_id]
+        if not found:
+            print("{}: not registered yet, Xcode does it with its capabilities".format(bundle_id), file=sys.stderr)
+            continue
+        # No limit parameter: App Store Connect answers 400 PARAMETER_ERROR.ILLEGAL to one here.
+        have = call("GET", "/bundleIds/{}/bundleIdCapabilities".format(found[0]["id"]), token).get("data", [])
+        if any(c["attributes"]["capabilityType"] == "ICLOUD" for c in have):
+            print("{}: iCloud is on".format(bundle_id), file=sys.stderr)
+            continue
+        call("POST", "/bundleIdCapabilities", token, {"data": {
+            "type": "bundleIdCapabilities",
+            "attributes": {"capabilityType": "ICLOUD", "settings": [{"key": "ICLOUD_VERSION", "options": [{"key": "XCODE_6"}]}]},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": found[0]["id"]}}}}})
+        print("{}: iCloud switched on".format(bundle_id), file=sys.stderr)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -167,6 +189,9 @@ def main() -> int:
     p.add_argument("--version", required=True)
     p.add_argument("--platforms", required=True, help="comma list of IOS, MAC_OS, TV_OS")
     p.set_defaults(func=ensure_platforms)
+    p = sub.add_parser("ensure-icloud")
+    p.add_argument("--bundle-ids", required=True, help="comma list")
+    p.set_defaults(func=ensure_icloud)
     args = parser.parse_args()
     return args.func(args)
 

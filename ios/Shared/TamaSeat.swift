@@ -213,6 +213,9 @@ final class TamaSeat {
     since = t
   }
 
+  /// The device slept over the running game: that time was not played.
+  func rested() { since = now() }
+
   /// The emulator stopped by itself.
   func broke(_ why: String) {
     guard playing != nil else { return }

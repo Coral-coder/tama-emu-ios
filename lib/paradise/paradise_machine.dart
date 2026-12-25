@@ -151,6 +151,7 @@ class ParadiseMachine extends ChangeNotifier {
       h.advance(dt.floor());
       dt -= dt.floor();
     }
+    _played += dt;
     final cps = core.cyclesPerSecond.toDouble();
     _due += cps * speed * dt;
     // at most a quarter of a second behind (two in the background, run once a second): past that
@@ -426,13 +427,13 @@ class ParadiseMachine extends ChangeNotifier {
 
   /// The save was written; it was played for so many seconds since the time before.
   void Function(double played)? onSaved;
-  final Stopwatch _sinceSave = Stopwatch()..start();
+  double _played = 0; // (not the time the phone held the app)
 
   void save() {
     try {
       if (_h?.writeSave() != 1) return;
-      final played = _sinceSave.elapsedMilliseconds / 1000;
-      _sinceSave.reset();
+      final played = _played;
+      _played = 0;
       onSaved?.call(played);
     } catch (e) {
       debugPrint('paradise save: $e');
