@@ -42,6 +42,7 @@ final class RootController: UIViewController {
   func open() {
     loadViewIfNeeded()
     closing += 1
+    UIApplication.shared.isIdleTimerDisabled = true // no screen saver while Tama is open
     server.start()
     session.open()
     show()
@@ -49,6 +50,7 @@ final class RootController: UIViewController {
 
   /// The Tama goes back to the iPhone before the TV app sleeps.
   func close() {
+    UIApplication.shared.isIdleTimerDisabled = false
     closing += 1
     let mine = closing
     var task = UIBackgroundTaskIdentifier.invalid
